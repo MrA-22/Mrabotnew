@@ -63,16 +63,20 @@ function getTodayKey() {
 
 const groupMetaCache = {};
 
-const getGroupMetadataSafe = async (sock, jid) => {
-    if (groupMetaCache[jid]) return groupMetaCache[jid]; // Gunakan cache jika ada
+const getGroupMetadataSafe = async (sock, jid, forceRefresh = false) => {
+    if (!forceRefresh && groupMetaCache[jid]) return groupMetaCache[jid]; // Gunakan cache jika ada
     try {
-        const metadata = await sock.groupMetadata(jid);
-        groupMetaCache[jid] = metadata;
+        const metadata = forceRefresh && typeof sock.refreshGroupMetadata === 'function'
+            ? await sock.refreshGroupMetadata(jid)
+            : await sock.groupMetadata(jid);
+        if (metadata) {
+            groupMetaCache[jid] = metadata;
 
-        // Cache otomatis hilang setelah 5 menit
-        setTimeout(() => {
-            delete groupMetaCache[jid];
-        }, 5 * 60 * 1000); // 5 menit
+            // Cache otomatis hilang setelah 5 menit
+            setTimeout(() => {
+                delete groupMetaCache[jid];
+            }, 5 * 60 * 1000); // 5 menit
+        }
 
         return metadata;
     } catch (err) {
@@ -199,6 +203,7 @@ export async function handleGroupFeatures({
 
     // ╭──🤖 ANTIBOT
     if (['antibot'].includes(cmd)) {
+        if (!isGroup) return onlyGroup({ sock, from, msg });
         if (!isAdmin) return onlyAdmin({ sock, from, msg });
         if (!isBotAdmin) return sock.sendMessage(from, {
             text: formatBox('❌ GAGAL', ['Bot bukan admin grup.'])
@@ -280,7 +285,7 @@ export async function handleGroupFeatures({
         }
     }
 
-    if (groupConfig[from]?.antilink) {
+    if (isGroup && groupConfig[from]?.antilink) {
         const body = getBody(msg).trim().toLowerCase();
 
         // Lewatkan jika pesan dari bot sendiri
@@ -423,6 +428,7 @@ ${text}
     }
     // ╭──🗑 DELETE
     if (['delete', 'del'].includes(cmd)) {
+        if (!isGroup) return onlyGroup({ sock, from, msg });
         if (!isAdmin) return onlyAdmin({ sock, from, msg });
         const key = msg.message?.extendedTextMessage?.contextInfo?.stanzaId;
         const participant = msg.message?.extendedTextMessage?.contextInfo?.participant;
@@ -433,8 +439,9 @@ ${text}
         }
     }
 
-    // ╭──🔒 clg / opg
-    if (['clg', 'opg'].includes(cmd)) {
+    // ╭──🔒 clg / cld / opg
+    if (['clg', 'cld', 'opg'].includes(cmd)) {
+        if (!isGroup) return onlyGroup({ sock, from, msg });
         if (!isAdmin) return onlyAdmin({ sock, from, msg });
 
         if (!isBotAdmin) {
@@ -445,19 +452,26 @@ ${text}
                 ])
             }, { quoted: msg });
         }
-        const setting = cmd === 'clg' ? 'announcement' : 'not_announcement';
-        await sock.groupSettingUpdate(from, setting);
-        const text = cmd === 'clg'
-            ? 'Grup kini hanya admin yang dapat kirim pesan.'
-            : 'Grup dibuka untuk semua anggota.';
-        return sock.sendMessage(from, {
-            text: formatBox('🔧 STATUS GRUP', [text])
-        }, { quoted: msg });
+        const isClose = cmd === 'clg' || cmd === 'cld';
+        const setting = isClose ? 'announcement' : 'not_announcement';
+        try {
+            await sock.groupSettingUpdate(from, setting);
+            const text = isClose
+                ? 'Grup kini hanya admin yang dapat kirim pesan.'
+                : 'Grup dibuka untuk semua anggota.';
+            return sock.sendMessage(from, {
+                text: formatBox('🔧 STATUS GRUP', [text])
+            }, { quoted: msg });
+        } catch (err) {
+            return sock.sendMessage(from, {
+                text: formatBox('❌ GAGAL UBAH GRUP', [err?.message || 'Pastikan bot memiliki izin admin grup.'])
+            }, { quoted: msg });
+        }
     }
 
     // ╭──📌 ANTISTATUS ──⬣
     if (['antistatus'].includes(cmd)) {
-
+        if (!isGroup) return onlyGroup({ sock, from, msg });
         if (!isAdmin) return onlyAdmin({ sock, from, msg });
 
         if (!isBotAdmin) return sock.sendMessage(from, {
@@ -479,6 +493,7 @@ ${text}
     }
     // ╭──👢 KICK
     if (['kick'].includes(cmd)) {
+        if (!isGroup) return onlyGroup({ sock, from, msg });
         if (!isAdmin) return onlyAdmin({ sock, from, msg });
 
         if (!isBotAdmin) {
@@ -509,11 +524,16 @@ ${text}
             }, { quoted: msg });
         }
 
-        // Eksekusi kick
-        await sock.groupParticipantsUpdate(from, mentioned, 'remove');
-        return sock.sendMessage(from, {
-            text: formatBox('👢 KICK', ['Pengguna telah dikeluarkan.'])
-        }, { quoted: msg });
+        try {
+            await sock.groupParticipantsUpdate(from, mentioned, 'remove');
+            return sock.sendMessage(from, {
+                text: formatBox('👢 KICK', ['Pengguna telah dikeluarkan.'])
+            }, { quoted: msg });
+        } catch (err) {
+            return sock.sendMessage(from, {
+                text: formatBox('❌ GAGAL KICK', [err?.message || 'Tidak dapat mengeluarkan pengguna tersebut.'])
+            }, { quoted: msg });
+        }
     }
 
 
@@ -597,6 +617,7 @@ ${text}
 
     // ╭──🛡️ ADMIN / UNADMIN
     if (['admin', 'unadmin'].includes(cmd)) {
+        if (!isGroup) return onlyGroup({ sock, from, msg });
         if (!isAdmin) return onlyAdmin({ sock, from, msg });
 
         if (!isBotAdmin) {
@@ -607,26 +628,38 @@ ${text}
                 ])
             }, { quoted: msg });
         }
-        const mentioned = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid;
-        if (!mentioned) return sock.sendMessage(from, {
-            text: formatBox('❗ PERINTAH ADMIN', ['Tag user yang ingin dijadikan admin atau dicabut.'])
+        let mentioned = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid;
+        if (!mentioned || mentioned.length === 0) {
+            const quoted = msg.message?.extendedTextMessage?.contextInfo?.participant;
+            if (quoted) mentioned = [quoted];
+        }
+        if (!mentioned || mentioned.length === 0) return sock.sendMessage(from, {
+            text: formatBox('❗ PERINTAH ADMIN', ['Tag atau reply user yang ingin dijadikan admin atau dicabut.'])
         }, { quoted: msg });
 
         const action = cmd === 'admin' ? 'promote' : 'demote';
 
-        await sock.groupParticipantsUpdate(from, mentioned, action);
+        try {
+            await sock.groupParticipantsUpdate(from, mentioned, action);
 
-        return sock.sendMessage(from, {
-            text: formatBox(cmd === 'admin' ? '🛡️ PROMOSI ADMIN' : '⛔ CABUT ADMIN', [
-                `Berhasil ${cmd === 'admin' ? 'menjadikan' : 'mencabut'} admin:`,
-                ...mentioned.map(jid => `@${jid.split('@')[0]}`)
-            ]),
-            mentions: mentioned
-        }, { quoted: msg });
+            return sock.sendMessage(from, {
+                text: formatBox(cmd === 'admin' ? '🛡️ PROMOSI ADMIN' : '⛔ CABUT ADMIN', [
+                    `Berhasil ${cmd === 'admin' ? 'menjadikan' : 'mencabut'} admin:`,
+                    ...mentioned.map(jid => `@${jid.split('@')[0]}`)
+                ]),
+                mentions: mentioned
+            }, { quoted: msg });
+        } catch (err) {
+            return sock.sendMessage(from, {
+                text: formatBox('❌ GAGAL UBAH ADMIN', [err?.message || 'Pastikan bot memiliki izin admin grup.'])
+            }, { quoted: msg });
+        }
     }
 
     // ╭──💬 QUICK CHAT ──⬣
     if (cmd === 'setqc') {
+        if (!isGroup) return onlyGroup({ sock, from, msg });
+        if (!isAdmin) return onlyAdmin({ sock, from, msg });
         if (!args.join(" ").includes('|')) {
             return sock.sendMessage(from, {
                 text: formatBox('❌ FORMAT SALAH', [
@@ -657,6 +690,8 @@ ${text}
     }
 
     if (cmd === 'delqc') {
+        if (!isGroup) return onlyGroup({ sock, from, msg });
+        if (!isAdmin) return onlyAdmin({ sock, from, msg });
         qcSchedule[from] = [];
         fs.writeFileSync('./database/qc.json', JSON.stringify(qcSchedule, null, 2));
         return sock.sendMessage(from, {
@@ -667,6 +702,7 @@ ${text}
 
     // ╭─❏ INVITE
     if (cmd === 'invt') {
+        if (!isGroup) return onlyGroup({ sock, from, msg });
         if (!isAdmin) return onlyAdmin({ sock, from, msg });
 
         if (!isBotAdmin) {
@@ -698,7 +734,7 @@ ${text}
 
             await sock.sendMessage(jid, {
                 text: formatBox('🎟️ UNDANGAN GRUP', [
-                    `📌 Grup : *${metadata.subject}*`,
+                    `📌 Grup : *${metadata?.subject || 'Grup'}*`,
                     `🔗 Link : ${link}`
                 ])
             });
@@ -773,15 +809,18 @@ ${text}
     }
 
     // ╭──🚫 CEK BADWORD OTOMATIS
-    if (groupConfig[from]?.badword) {
+    if (isGroup && groupConfig[from]?.badword) {
 
-        const botNumber = sock.user?.id || '';
+        const botCleanIds = [sock.user?.id, sock.user?.lid]
+            .filter(Boolean)
+            .map(v => String(v).split('@')[0].split(':')[0]);
 
         const body = msg.message?.conversation || msg.message?.extendedTextMessage?.text || '';
         const lower = body.trim().toLowerCase();
 
-        const senderId = msg.key.participant || msg.participant || msg.key.remoteJid;
-        const isFromBot = msg.key.fromMe || senderId === botNumber;
+        const senderId = msg.key.participant || msg.participant || msg.key.remoteJid || '';
+        const cleanBadwordSender = senderId.split('@')[0].split(':')[0];
+        const isFromBot = msg.key.fromMe || botCleanIds.includes(cleanBadwordSender);
 
         if (isFromBot) return;
 
@@ -904,29 +943,30 @@ Perintah:
 
 
     if (cmd === 'setintrocard') {
-        const ownerJid = '98321163149341@lid';
+        const ownerCleanIds = ['98321163149341', '6281344195326'];
         const senderJid = msg.participant || msg.key.participant || msg.key.remoteJid;
 
-
-        if (!msg.key.remoteJid.endsWith('@g.us')) {
-            return sock.sendMessage(from, {
-                text: formatBox('⛔ GAGAL', [
-                    'Command ini hanya bisa digunakan di dalam grup.'
-                ])
-            }, { quoted: msg });
+        if (!isGroup) {
+            return onlyGroup({ sock, from, msg });
         }
 
-        // Ambil admin grup secara aman
-        const groupMeta = await getGroupMetadataSafe(sock, from);
-        const groupAdmins = (groupMeta?.participants || [])
-            .filter(p => p.admin !== null && p.admin !== undefined)
-            .map(p => (p.id || '').split('@')[0].split(':')[0]);
-
         const cleanSenderId = (senderJid || '').split('@')[0].split(':')[0];
-        const isOwner = senderJid === ownerJid;
-        const isAdmin = groupAdmins.includes(cleanSenderId);
+        const isOwner = ownerCleanIds.includes(cleanSenderId) || (cleanSenderAlt && ownerCleanIds.includes(cleanSenderAlt));
+        let isSenderAdmin = isAdmin;
+        if (!isSenderAdmin) {
+            const freshMeta = await getGroupMetadataSafe(sock, from, true);
+            isSenderAdmin = Boolean(freshMeta?.participants?.some(p => {
+                if (!p?.admin) return false;
+                return [p.id, p.jid, p.lid, p.phoneNumber]
+                    .filter(Boolean)
+                    .some(v => {
+                        const c = String(v).split('@')[0].split(':')[0];
+                        return c === cleanSenderId || (cleanSenderAlt && c === cleanSenderAlt);
+                    });
+            }));
+        }
 
-        if (!isOwner && !isAdmin) {
+        if (!isOwner && !isSenderAdmin) {
             return sock.sendMessage(from, {
                 text: formatBox('⛔ AKSES DITOLAK', [
                     'Command ini hanya bisa digunakan oleh *Owner Bot* atau *Admin Grup*!'
@@ -987,30 +1027,30 @@ Perintah:
     }
 
     if (cmd === 'setoutcard') {
-        const ownerJid = '6281344195326@s.whatsapp.net';
+        const ownerCleanIds = ['98321163149341', '6281344195326'];
         const senderJid = msg.key.participant || msg.key.remoteJid;
 
-        console.log('Sender:', senderJid);
-
-        if (!msg.key.remoteJid.endsWith('@g.us')) {
-            return sock.sendMessage(from, {
-                text: formatBox('⛔ GAGAL', [
-                    'Command ini hanya bisa digunakan di dalam grup.'
-                ])
-            }, { quoted: msg });
+        if (!isGroup) {
+            return onlyGroup({ sock, from, msg });
         }
 
-        // Ambil admin grup secara aman
-        const groupMeta = await getGroupMetadataSafe(sock, from);
-        const groupAdmins = (groupMeta?.participants || [])
-            .filter(p => p.admin !== null && p.admin !== undefined)
-            .map(p => (p.id || '').split('@')[0].split(':')[0]);
-
         const cleanSenderId = (senderJid || '').split('@')[0].split(':')[0];
-        const isOwner = senderJid === ownerJid;
-        const isAdmin = groupAdmins.includes(cleanSenderId);
+        const isOwner = ownerCleanIds.includes(cleanSenderId) || (cleanSenderAlt && ownerCleanIds.includes(cleanSenderAlt));
+        let isSenderAdmin = isAdmin;
+        if (!isSenderAdmin) {
+            const freshMeta = await getGroupMetadataSafe(sock, from, true);
+            isSenderAdmin = Boolean(freshMeta?.participants?.some(p => {
+                if (!p?.admin) return false;
+                return [p.id, p.jid, p.lid, p.phoneNumber]
+                    .filter(Boolean)
+                    .some(v => {
+                        const c = String(v).split('@')[0].split(':')[0];
+                        return c === cleanSenderId || (cleanSenderAlt && c === cleanSenderAlt);
+                    });
+            }));
+        }
 
-        if (!isOwner && !isAdmin) {
+        if (!isOwner && !isSenderAdmin) {
             return sock.sendMessage(from, {
                 text: formatBox('⛔ AKSES DITOLAK', [
                     'Command ini hanya bisa digunakan oleh *Owner Bot* atau *Admin Grup*!'
@@ -1082,14 +1122,14 @@ export async function groupTagHandler({ sock, msg, from, cmd, args, groupId }) {
         }, { quoted: msg });
     }
 
-    const metadata = await getGroupMetadataSafe(sock, groupId);
+    let metadata = await getGroupMetadataSafe(sock, groupId);
     if (!metadata) {
         return sock.sendMessage(from, {
             text: `❌ Gagal mengambil metadata grup.`,
         }, { quoted: msg });
     }
 
-    const participants = metadata.participants || [];
+    let participants = metadata.participants || [];
     const senderName = msg.pushName || 'User';
     const rawSender = msg.key.participant || msg.participant || msg.key.remoteJid || '';
     const senderAlt = msg.key.participantAlt || '';
@@ -1097,15 +1137,25 @@ export async function groupTagHandler({ sock, msg, from, cmd, args, groupId }) {
     const cleanSenderAlt = senderAlt ? senderAlt.split('@')[0].split(':')[0] : '';
     const senderId = rawSender.replace(/:[0-9]+/g, '');
     const customMsg = args.join(' ');
-    const isAdmin = participants.some(p => {
+    const checkAdmin = (list) => list.some(p => {
         if (!p.admin) return false;
-        return [p.id, p.jid, p.lid]
+        return [p.id, p.jid, p.lid, p.phoneNumber]
             .filter(Boolean)
             .some(v => {
-                const c = v.split('@')[0].split(':')[0];
+                const c = String(v).split('@')[0].split(':')[0];
                 return c === cleanSender || (cleanSenderAlt && c === cleanSenderAlt);
             });
     });
+
+    let isAdmin = checkAdmin(participants);
+    if (!isAdmin) {
+        const freshMeta = await getGroupMetadataSafe(sock, groupId, true);
+        if (freshMeta?.participants) {
+            metadata = freshMeta;
+            participants = freshMeta.participants;
+            isAdmin = checkAdmin(participants);
+        }
+    }
 
     if (!isAdmin) {
         return sock.sendMessage(from, {

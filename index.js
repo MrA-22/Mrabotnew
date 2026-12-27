@@ -12,7 +12,7 @@ import {
     requestStopBroadcast,
     getBroadcastState
 } from "./dashboard_bridge.js";
-import messageHandler from "./handlers/messageHandler.js";
+import messageHandler, { invalidateGroupCache } from "./handlers/messageHandler.js";
 import { getGroupConfig, saveGroupConfig } from './moduls/config.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1451,12 +1451,17 @@ async function startBot() {
             currentSock.groupMetadata = async (jid) => {
                 return await getGroupMetadataSafe(currentSock, jid);
             };
+            currentSock.refreshGroupMetadata = async (jid) => {
+                if (jid) groupMetadataCache.delete(jid);
+                return await getGroupMetadataSafe(currentSock, jid);
+            };
         }
 
         // Sinkronkan metadata grup jika ada pembaruan event
         currentSock.ev.on("groups.update", async (updates) => {
             for (const update of (updates || [])) {
                 if (update?.id) {
+                    invalidateGroupCache(update.id);
                     const existing = groupMetadataCache.get(update.id);
                     if (existing?.meta) {
                         groupMetadataCache.set(update.id, {
@@ -1641,6 +1646,7 @@ async function startBot() {
     currentSock.ev.on("group-participants.update", async (update) => {
         if (update?.id) {
             groupMetadataCache.delete(update.id);
+            invalidateGroupCache(update.id);
         }
         if (!isReady || !BOT_ACTIVE) return;
 

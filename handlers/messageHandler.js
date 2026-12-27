@@ -41,12 +41,26 @@ import { vidsCommand } from "../commands/vids.js";
 import { handleGroupFeatures, groupTagHandler } from '../commands/fiturgrup.js';
 const groupCache = new Map();
 
-async function getGroupMetadataCached(jid, sock) {
-    if (groupCache.has(jid)) {
+const ADMIN_CMDS = new Set([
+    'clg', 'cld', 'opg', 'kick', 'admin', 'unadmin',
+    'antistatus', 'antilink', 'badword', 'antibot',
+    'del', 'delete', 'notif', 'tagall', 'hidetag',
+    'setqc', 'delqc', 'setintrocard', 'setoutcard', 'gruppic',
+    'invt', 'linkgroup', 'linkgrup'
+]);
+
+export function invalidateGroupCache(jid) {
+    if (jid) groupCache.delete(jid);
+}
+
+async function getGroupMetadataCached(jid, sock, forceRefresh = false) {
+    if (!forceRefresh && groupCache.has(jid)) {
         return groupCache.get(jid);
     }
     try {
-        const metadata = await sock.groupMetadata(jid);
+        const metadata = forceRefresh && typeof sock.refreshGroupMetadata === "function"
+            ? await sock.refreshGroupMetadata(jid)
+            : await sock.groupMetadata(jid);
         if (metadata && metadata.participants) {
             groupCache.set(jid, metadata);
             setTimeout(() => groupCache.delete(jid), 60_000);
@@ -68,6 +82,42 @@ async function getGroupMetadataCached(jid, sock) {
     return null;
 }
 
+function resolveGroupRoles(metadata, msg, rawSock, extraBotIds = []) {
+    if (!metadata) return { isAdmin: false, isBotAdmin: false };
+    const participants = metadata.participants || [];
+
+    const senderJid = msg.key.participant || msg.participant || msg.key.remoteJid || "";
+    const senderAltJid = msg.key.participantAlt || "";
+    const cleanSender = senderJid.split('@')[0].split(':')[0];
+    const cleanSenderAlt = senderAltJid ? senderAltJid.split('@')[0].split(':')[0] : '';
+
+    const botCandidates = [
+        rawSock?.user?.id,
+        rawSock?.user?.lid,
+        rawSock?.authState?.creds?.me?.id,
+        rawSock?.authState?.creds?.me?.lid,
+        ...extraBotIds
+    ]
+        .filter(Boolean)
+        .map(v => String(v).split('@')[0].split(':')[0])
+        .filter(Boolean);
+
+    const matchParticipant = (p, targetClean) => {
+        if (!targetClean) return false;
+        return [p.id, p.jid, p.lid, p.phoneNumber]
+            .filter(Boolean)
+            .some(val => String(val).split('@')[0].split(':')[0] === targetClean);
+    };
+
+    const senderData = participants.find(p => matchParticipant(p, cleanSender) || matchParticipant(p, cleanSenderAlt));
+    const botData = participants.find(p => botCandidates.some(b => matchParticipant(p, b)));
+
+    return {
+        isAdmin: Boolean(senderData?.admin),
+        isBotAdmin: Boolean(botData?.admin)
+    };
+}
+
 export default async function messageHandler(m, rawSock) {
     if (!m?.message || (m.key && m.key.remoteJid === "status@broadcast")) return;
     if (m.key?.id && botSentIds.has(m.key.id)) return;
@@ -78,37 +128,13 @@ export default async function messageHandler(m, rawSock) {
     const sock = createStyledSock(rawSock);
     const from = msg.key.remoteJid;
     const isGroup = typeof from === "string" && from.endsWith("@g.us");
-    const metadata = isGroup ? await getGroupMetadataCached(from, sock) : null;
+    let metadata = isGroup ? await getGroupMetadataCached(from, sock) : null;
     // ======================
     // GROUP PERMISSION
     // ======================
-    let isAdmin = false;
-    let isBotAdmin = false;
-
-    if (isGroup && metadata) {
-        const participants = metadata.participants || [];
-
-        const senderJid = msg.key.participant || msg.key.remoteJid || "";
-        const senderAltJid = msg.key.participantAlt || "";
-        const cleanSender = senderJid.split('@')[0].split(':')[0];
-        const cleanSenderAlt = senderAltJid ? senderAltJid.split('@')[0].split(':')[0] : '';
-
-        const cleanBotId = sock.user?.id ? sock.user.id.split('@')[0].split(':')[0] : '';
-        const cleanBotLid = sock.user?.lid ? sock.user.lid.split('@')[0].split(':')[0] : '';
-
-        const matchParticipant = (p, targetClean) => {
-            if (!targetClean) return false;
-            return [p.id, p.jid, p.lid]
-                .filter(Boolean)
-                .some(val => val.split('@')[0].split(':')[0] === targetClean);
-        };
-
-        const senderData = participants.find(p => matchParticipant(p, cleanSender) || matchParticipant(p, cleanSenderAlt));
-        const botData = participants.find(p => matchParticipant(p, cleanBotId) || matchParticipant(p, cleanBotLid));
-
-        isAdmin = Boolean(senderData?.admin);
-        isBotAdmin = Boolean(botData?.admin);
-    }
+    let { isAdmin, isBotAdmin } = isGroup
+        ? resolveGroupRoles(metadata, msg, rawSock)
+        : { isAdmin: false, isBotAdmin: false };
 
     // Extract text reliably (ignores senderKeyDistributionMessage / messageContextInfo wrapper keys)
     const text = extractMessageText(m.message).trim();
@@ -119,6 +145,26 @@ export default async function messageHandler(m, rawSock) {
     const fullArgs = isCommand ? text.slice(1).trim().split(/\s+/).filter(Boolean) : [];
     const cmd = isCommand && fullArgs[0] ? fullArgs[0].toLowerCase() : '';
     const args = fullArgs.slice(1);
+
+    // Jika perintah admin dijalankan dan status admin/bot-admin masih false di cache,
+    // paksa refresh metadata langsung dari WhatsApp agar promosi admin baru langsung terbaca.
+    if (isGroup && isCommand && ADMIN_CMDS.has(cmd) && (!isAdmin || !isBotAdmin)) {
+        const freshMeta = await getGroupMetadataCached(from, sock, true);
+        const extraBotIds = [];
+        const botIdForMap = rawSock?.user?.id || rawSock?.authState?.creds?.me?.id;
+        if (botIdForMap && rawSock?.signalRepository?.lidMapping?.getLIDForPN) {
+            try {
+                const mappedLid = await rawSock.signalRepository.lidMapping.getLIDForPN(botIdForMap);
+                if (mappedLid) extraBotIds.push(mappedLid);
+            } catch {}
+        }
+        if (freshMeta) {
+            metadata = freshMeta;
+            ({ isAdmin, isBotAdmin } = resolveGroupRoles(metadata, msg, rawSock, extraBotIds));
+        } else if (extraBotIds.length > 0 && metadata) {
+            ({ isAdmin, isBotAdmin } = resolveGroupRoles(metadata, msg, rawSock, extraBotIds));
+        }
+    }
 
     // ANTI SPAM — Pesan non-command dari akun bot sendiri tidak perlu dibalas
     if (msg.key.fromMe && !isCommand) return;
@@ -231,6 +277,8 @@ export default async function messageHandler(m, rawSock) {
                     }
                 });
             } catch {}
+
+            return;
         }
     }
 
