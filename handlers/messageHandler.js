@@ -46,14 +46,25 @@ async function getGroupMetadataCached(jid, sock) {
     }
     try {
         const metadata = await sock.groupMetadata(jid);
-        groupCache.set(jid, metadata);
-        // Cache 1 menit
-        setTimeout(() => groupCache.delete(jid), 60_000);
-        return metadata;
+        if (metadata && metadata.participants) {
+            groupCache.set(jid, metadata);
+            setTimeout(() => groupCache.delete(jid), 60_000);
+            return metadata;
+        }
     } catch (err) {
-        console.error('❌ Error metadata:', err.message);
-        return null;
+        try {
+            if (typeof sock.groupFetchAllParticipating === "function") {
+                const all = await sock.groupFetchAllParticipating();
+                if (all && all[jid]) {
+                    groupCache.set(jid, all[jid]);
+                    setTimeout(() => groupCache.delete(jid), 60_000);
+                    return all[jid];
+                }
+            }
+        } catch {}
+        console.warn('⚠️ Gagal ambil metadata grup:', err.message);
     }
+    return null;
 }
 
 export default async function messageHandler(m, rawSock) {
@@ -67,20 +78,23 @@ export default async function messageHandler(m, rawSock) {
     // ======================
     // GROUP PERMISSION
     // ======================
-    let isAdmin = false
-    let isBotAdmin = false
+    let isAdmin = false;
+    let isBotAdmin = false;
 
     if (isGroup && metadata) {
-        const participants = metadata.participants
+        const participants = metadata.participants || [];
 
-        const senderJid = msg.key.participant || msg.key.remoteJid
-        const botJid = sock.user?.id ? sock.user.id.split(':')[0] + '@s.whatsapp.net' : ''
+        const senderJid = msg.key.participant || msg.key.remoteJid || "";
+        const botJid = sock.user?.id ? sock.user.id.split(':')[0] + '@s.whatsapp.net' : '';
 
-        const senderData = participants.find(p => p.id === senderJid)
-        const botData = botJid ? participants.find(p => p.id.startsWith(botJid.split('@')[0])) : null
+        const cleanSender = senderJid.split('@')[0].split(':')[0];
+        const cleanBot = botJid.split('@')[0].split(':')[0];
 
-        isAdmin = Boolean(senderData?.admin)
-        isBotAdmin = Boolean(botData?.admin)
+        const senderData = participants.find(p => (p.id || '').split('@')[0].split(':')[0] === cleanSender);
+        const botData = cleanBot ? participants.find(p => (p.id || '').split('@')[0].split(':')[0] === cleanBot) : null;
+
+        isAdmin = Boolean(senderData?.admin);
+        isBotAdmin = Boolean(botData?.admin);
     }
 
     // Extract text from normal messages AND interactive button / list selections
@@ -110,15 +124,15 @@ export default async function messageHandler(m, rawSock) {
     const pesanMasuk = text.toLowerCase();
     if (pesanMasuk.includes("wa'alaikumussalam warahmatullahi wabarakatuh")) return;
     if (pesanMasuk.includes("assalamualaikum") || pesanMasuk.includes("assalamu'alaikum")) {
-        // Kirim reaction emoji
-        await sock.sendMessage(from, {
-            react: {
-                text: '🕌', // Emoji reaction
-                key: msg.key, // Reaksikan ke pesan yang dikirim user
-            }
-        });
+        try {
+            await sock.sendMessage(from, {
+                react: {
+                    text: '🕌',
+                    key: msg.key,
+                }
+            });
+        } catch {}
 
-        // Opsional: juga balas dengan teks atau stiker
         return sock.sendMessage(from, {
             text: `Wa'alaikumussalam warahmatullahi wabarakatuh 🌟`,
         }, { quoted: msg });
@@ -156,12 +170,14 @@ export default async function messageHandler(m, rawSock) {
                 await sock.sendMessage(from, { text: balasan }, { quoted: msg });
             }
 
-            await sock.sendMessage(from, {
-                react: {
-                    text: reaction,
-                    key: msg.key
-                }
-            });
+            try {
+                await sock.sendMessage(from, {
+                    react: {
+                        text: reaction,
+                        key: msg.key
+                    }
+                });
+            } catch {}
 
             return;
         }
@@ -212,12 +228,14 @@ export default async function messageHandler(m, rawSock) {
 
         await sock.sendMessage(from, { text: balasan }, { quoted: msg });
 
-        await sock.sendMessage(from, {
-            react: {
-                text: reaction,
-                key: msg.key
-            }
-        });
+        try {
+            await sock.sendMessage(from, {
+                react: {
+                    text: reaction,
+                    key: msg.key
+                }
+            });
+        } catch {}
     }
 
     // MULTI PREFIX: ! . / #
@@ -247,9 +265,11 @@ export default async function messageHandler(m, rawSock) {
 
     if (cmd === "allmenu") {
         const menuText = allMenu({ senderName: msg.pushName || "Kamu" });
-        await sock.sendMessage(from, {
-            react: { text: "📜", key: msg.key }
-        });
+        try {
+            await sock.sendMessage(from, {
+                react: { text: "📜", key: msg.key }
+            });
+        } catch {}
         return await sock.sendMessage(from, {
             text: menuText,
             mentions: senderJid ? [senderJid] : [],
@@ -294,17 +314,21 @@ export default async function messageHandler(m, rawSock) {
         });
     }
 
-    await handleGroupFeatures({
-        sock,
-        msg,
-        cmd,
-        args,
-        metadata,
-        isGroup,
-        isAdmin,
-        isBotAdmin,
-        reply
-    });
+    try {
+        await handleGroupFeatures({
+            sock,
+            msg,
+            cmd,
+            args,
+            metadata,
+            isGroup,
+            isAdmin,
+            isBotAdmin,
+            reply
+        });
+    } catch (err) {
+        console.error("❌ Error in handleGroupFeatures:", err.message || err);
+    }
 
     // TAG SEMUA
     if (['tagall', 'hidetag'].includes(cmd)) {

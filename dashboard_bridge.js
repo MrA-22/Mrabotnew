@@ -85,7 +85,8 @@ export async function runBroadcast({ getSock, message, groupId = null }) {
 
     let targets = [];
     if (groupId) {
-        targets = [groupId];
+        const cleanGid = String(groupId).trim();
+        targets = [cleanGid.endsWith("@g.us") ? cleanGid : `${cleanGid}@g.us`];
     } else {
         try {
             const groups = await sock.groupFetchAllParticipating();

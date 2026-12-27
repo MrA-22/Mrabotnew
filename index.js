@@ -57,21 +57,68 @@ global.BOT_ACTIVE = false; // bot awalnya mati
 const STATUS_FILE = "bot_status.txt";
 fs.writeFileSync(STATUS_FILE, global.BOT_ACTIVE ? "RUNNING" : "OFFLINE");
 // ======================
-// Cache group metadata
+// Cache group metadata & message store
 // ======================
-const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms))
-const groupMetaCache = {};
-const getGroupMetadataSafe = async (sock, jid) => {
-    if (groupMetaCache[jid]) return groupMetaCache[jid];
-    try {
-        const metadata = await sock.groupMetadata(jid);
-        groupMetaCache[jid] = metadata;
-        setTimeout(() => delete groupMetaCache[jid], 5 * 60 * 1000);
-        return metadata;
-    } catch (err) {
-        console.error(`❌ Gagal ambil metadata ${jid}:`, err.message || err);
-        return null;
+const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+export const groupMetadataCache = new Map();
+export const messageStore = new Map();
+
+function sanitizeMetadataForBaileys(meta) {
+    if (!meta) return null;
+    const participants = (meta.participants || []).map(p => {
+        let id = p.id || "";
+        if (id.includes(':')) {
+            id = id.split(':')[0] + '@' + id.split('@')[1];
+        }
+        return { ...p, id };
+    });
+    return {
+        ...meta,
+        participants
+    };
+}
+
+export const getGroupMetadataSafe = async (activeSock, jid) => {
+    if (!jid || !jid.endsWith('@g.us')) return null;
+    if (groupMetadataCache.has(jid)) {
+        return sanitizeMetadataForBaileys(groupMetadataCache.get(jid));
     }
+    const currentSocket = activeSock || sock;
+    if (!currentSocket) return null;
+
+    try {
+        if (typeof currentSocket.groupMetadata === "function") {
+            const metadata = await currentSocket.groupMetadata(jid);
+            if (metadata && metadata.participants) {
+                groupMetadataCache.set(jid, metadata);
+                return sanitizeMetadataForBaileys(metadata);
+            }
+        }
+    } catch (err) {
+        // Abaikan dan coba fallback participating
+    }
+
+    try {
+        if (typeof currentSocket.groupFetchAllParticipating === "function") {
+            const allGroups = await currentSocket.groupFetchAllParticipating();
+            for (const [gid, meta] of Object.entries(allGroups || {})) {
+                groupMetadataCache.set(gid, meta);
+            }
+            if (groupMetadataCache.has(jid)) {
+                return sanitizeMetadataForBaileys(groupMetadataCache.get(jid));
+            }
+        }
+    } catch {}
+
+    // Fallback aman agar relayMessage Baileys tidak melempar bad-request
+    return {
+        id: jid,
+        subject: "Group",
+        creation: 0,
+        owner: "",
+        desc: "",
+        participants: []
+    };
 };
 
 
@@ -892,6 +939,7 @@ async function refreshGroupsNow() {
         for (const gid of groupIds) {
             const meta = groupsData[gid];
             if (!meta) continue;
+            groupMetadataCache.set(gid, meta);
             const size = meta.participants?.length || 0;
             userCount += size;
             groupList.push({ id: gid, name: meta.subject || "(Tanpa nama)", size });
@@ -1361,38 +1409,82 @@ async function startBot() {
             logger: customLogger,
             auth: state,
 
-        browser: ['Windows', 'Chrome', '120.0'],
+            browser: ['Windows', 'Chrome', '120.0'],
 
-        // koneksi stabil
-        connectTimeoutMs: 60000,
-        defaultQueryTimeoutMs: 60000,
-        keepAliveIntervalMs: 15000,
+            // koneksi stabil
+            connectTimeoutMs: 60000,
+            defaultQueryTimeoutMs: 60000,
+            keepAliveIntervalMs: 15000,
 
-        // performa
-        markOnlineOnConnect: true,
-        syncFullHistory: false,
-        emitOwnEvents: false,
+            // performa
+            markOnlineOnConnect: true,
+            syncFullHistory: false,
+            emitOwnEvents: false,
 
-        // anti crash
-        generateHighQualityLinkPreview: false,
+            // anti crash
+            generateHighQualityLinkPreview: false,
 
-        patchMessageBeforeSending: (message) => {
-            return message
+            cachedGroupMetadata: async (jid) => {
+                return await getGroupMetadataSafe(currentSock, jid);
+            },
+
+            getMessage: async (key) => {
+                if (key?.id && messageStore.has(key.id)) {
+                    return messageStore.get(key.id);
+                }
+                return { conversation: "" };
+            },
+
+            patchMessageBeforeSending: (message) => {
+                return message;
+            }
+        });
+
+        // Tangkal bug Baileys di mana query USync untuk akun LID melempar Boom 400 bad-request
+        const rawUSync = currentSock.executeUSyncQuery;
+        if (typeof rawUSync === "function") {
+            currentSock.executeUSyncQuery = async (query) => {
+                try {
+                    return await rawUSync.call(currentSock, query);
+                } catch (err) {
+                    if (err?.output?.statusCode === 400 || err?.message?.includes("bad-request")) {
+                        console.warn("⚠️ USync query returned bad-request; bypassed to prevent dropped message.");
+                        return null;
+                    }
+                    throw err;
+                }
+            };
         }
-    });
-    sock = currentSock;
 
+        // Tangkal error groupMetadata jika WhatsApp server menolak query interactive
+        const rawGroupMetadata = currentSock.groupMetadata;
+        if (typeof rawGroupMetadata === "function") {
+            currentSock.groupMetadata = async (jid) => {
+                return await getGroupMetadataSafe(currentSock, jid);
+            };
+        }
 
-    
-    // ======================
-    // WHATSAPP CONNECTION
-    // ======================
+        // Sinkronkan metadata grup jika ada pembaruan event
+        currentSock.ev.on("groups.update", async (updates) => {
+            for (const update of (updates || [])) {
+                if (update?.id) {
+                    const existing = groupMetadataCache.get(update.id) || {};
+                    groupMetadataCache.set(update.id, { ...existing, ...update });
+                }
+            }
+        });
 
-    currentSock.ev.on("creds.update", saveCreds);
+        sock = currentSock;
 
-    currentSock.ev.on("connection.update", async (update) => {
-        if (sock && sock !== currentSock) return;
-        const { connection, lastDisconnect, qr } = update;
+        // ======================
+        // WHATSAPP CONNECTION
+        // ======================
+
+        currentSock.ev.on("creds.update", saveCreds);
+
+        currentSock.ev.on("connection.update", async (update) => {
+            if (sock && sock !== currentSock) return;
+            const { connection, lastDisconnect, qr } = update;
 
         // ======================
         // GENERATE QR CODE
@@ -1643,6 +1735,15 @@ async function startBot() {
     const queue = []
 
     sock.ev.on('messages.upsert', async ({ messages }) => {
+        for (const msgItem of (messages || [])) {
+            if (msgItem?.key?.id && msgItem?.message) {
+                messageStore.set(msgItem.key.id, msgItem.message);
+                if (messageStore.size > 2000) {
+                    const firstKey = messageStore.keys().next().value;
+                    messageStore.delete(firstKey);
+                }
+            }
+        }
 
         const msg = messages?.[0]
         if (!msg) return

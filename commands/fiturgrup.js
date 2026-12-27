@@ -128,10 +128,11 @@ export async function handleGroupFeatures({
     isBotAdmin,
     reply
 }) {
-    const from = msg.key.remoteJid || msg.key.participant
+    const from = msg.key.remoteJid || msg.key.participant;
     const sender = msg.key.participant || msg.key.remoteJid;
-    const isAdmin = metadata?.participants?.find(p => p.id === sender)?.admin;
-    const isGroup = from.endsWith('@g.us');
+    const cleanSender = (sender || "").split('@')[0].split(':')[0];
+    const isAdmin = metadata?.participants?.some(p => (p.id || "").split('@')[0].split(':')[0] === cleanSender && Boolean(p.admin));
+    const isGroup = typeof from === "string" && from.endsWith('@g.us');
     const groupMetadata = metadata;
     // ===== HITUNG PESAN MEMBER =====
     if (isGroup) {
@@ -892,14 +893,15 @@ Perintah:
             }, { quoted: msg });
         }
 
-        // Ambil admin grup
-        const groupMeta = await sock.groupMetadata(from);
-        const groupAdmins = groupMeta.participants
-            .filter(p => p.admin !== null)
-            .map(p => p.id);
+        // Ambil admin grup secara aman
+        const groupMeta = await getGroupMetadataSafe(sock, from);
+        const groupAdmins = (groupMeta?.participants || [])
+            .filter(p => p.admin !== null && p.admin !== undefined)
+            .map(p => (p.id || '').split('@')[0].split(':')[0]);
 
+        const cleanSenderId = (senderJid || '').split('@')[0].split(':')[0];
         const isOwner = senderJid === ownerJid;
-        const isAdmin = groupAdmins.includes(senderJid);
+        const isAdmin = groupAdmins.includes(cleanSenderId);
 
         if (!isOwner && !isAdmin) {
             return sock.sendMessage(from, {
@@ -975,14 +977,15 @@ Perintah:
             }, { quoted: msg });
         }
 
-        // Ambil admin grup
-        const groupMeta = await sock.groupMetadata(from);
-        const groupAdmins = groupMeta.participants
-            .filter(p => p.admin !== null)
-            .map(p => p.id);
+        // Ambil admin grup secara aman
+        const groupMeta = await getGroupMetadataSafe(sock, from);
+        const groupAdmins = (groupMeta?.participants || [])
+            .filter(p => p.admin !== null && p.admin !== undefined)
+            .map(p => (p.id || '').split('@')[0].split(':')[0]);
 
+        const cleanSenderId = (senderJid || '').split('@')[0].split(':')[0];
         const isOwner = senderJid === ownerJid;
-        const isAdmin = groupAdmins.includes(senderJid);
+        const isAdmin = groupAdmins.includes(cleanSenderId);
 
         if (!isOwner && !isAdmin) {
             return sock.sendMessage(from, {
@@ -1086,9 +1089,11 @@ export async function groupTagHandler({ sock, msg, from, cmd, args, groupId }) {
         }, { quoted: msg });
     }
 
-    const mentions = participants.map(p => p.id);
+    const mentions = participants
+        .map(p => p.id)
+        .filter(id => id && id.endsWith('@s.whatsapp.net'));
     const mentionList = participants
-        .map((p, i) => `┃ ${i + 1}. @${p.id.split('@')[0]}`)
+        .map((p, i) => `┃ ${i + 1}. @${(p.id || '').split('@')[0]}`)
         .join('\n');
 
     if (cmd === "tagall") {
