@@ -125,13 +125,24 @@ export async function handleGroupFeatures({
     cmd,
     args,
     metadata,
+    isAdmin: passedIsAdmin,
     isBotAdmin,
     reply
 }) {
     const from = msg.key.remoteJid || msg.key.participant;
     const sender = msg.key.participant || msg.key.remoteJid;
+    const senderAlt = msg.key.participantAlt || "";
     const cleanSender = (sender || "").split('@')[0].split(':')[0];
-    const isAdmin = metadata?.participants?.some(p => (p.id || "").split('@')[0].split(':')[0] === cleanSender && Boolean(p.admin));
+    const cleanSenderAlt = senderAlt ? senderAlt.split('@')[0].split(':')[0] : "";
+    const isAdmin = Boolean(passedIsAdmin) || Boolean(metadata?.participants?.some(p => {
+        if (!p?.admin) return false;
+        return [p.id, p.jid, p.lid]
+            .filter(Boolean)
+            .some(v => {
+                const c = v.split('@')[0].split(':')[0];
+                return c === cleanSender || (cleanSenderAlt && c === cleanSenderAlt);
+            });
+    }));
     const isGroup = typeof from === "string" && from.endsWith('@g.us');
     const groupMetadata = metadata;
     // ===== HITUNG PESAN MEMBER =====
@@ -144,7 +155,7 @@ export async function handleGroupFeatures({
         saveChatCount(chatCount);
     }
 
-    if (!groupConfig[from]) {
+    if (isGroup && !groupConfig[from]) {
         groupConfig[from] = {
             antibot: false,
             antilink: false,
@@ -314,7 +325,15 @@ export async function handleGroupFeatures({
             const isGroupLink = found.some(link => ownCode && link.includes(ownCode));
 
             const senderId = msg.key.participant || msg.key.remoteJid;
-            const isFromAdmin = groupMetadata?.participants?.some(p => p.id === senderId && p.admin);
+            const isFromAdmin = isAdmin || Boolean(groupMetadata?.participants?.some(p => {
+                if (!p?.admin) return false;
+                return [p.id, p.jid, p.lid]
+                    .filter(Boolean)
+                    .some(v => {
+                        const c = v.split('@')[0].split(':')[0];
+                        return c === cleanSender || (cleanSenderAlt && c === cleanSenderAlt);
+                    });
+            }));
 
             if (!isGroupLink && !isFromAdmin) {
                 // Hapus pesan

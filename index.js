@@ -25,9 +25,16 @@ import cors from "cors";
 import dotenv from "dotenv";
 import qrcode from "qrcode"; 
 import axios from "axios"; 
-import { useLocalAuthState } from "./auth.js";
+import { useLocalAuthState, clearSessionData } from "./auth.js";
 import { botSentIds, extractMessageText } from "./lib/msgUtils.js";
+import {
+    installBaileysLidFix,
+    registerLidJid,
+    createUserDevicesCache,
+    filterSafeGroupParticipants
+} from "./lib/baileysPatch.js";
 
+installBaileysLidFix();
 dotenv.config();
 
 console.log = function (...args) {
@@ -69,6 +76,9 @@ const GROUP_META_TTL_MS = 5 * 60 * 1000;
 function sanitizeMetadataForBaileys(meta) {
     if (!meta) return null;
     const participants = (meta.participants || []).map(p => {
+        if (!p) return p;
+        registerLidJid(p.id);
+        registerLidJid(p.lid);
         let id = p.id || "";
         if (id.includes(':') && id.includes('@')) {
             id = id.split(':')[0] + '@' + id.split('@')[1];
@@ -1101,9 +1111,6 @@ app.post("/api/bot/stop", (req, res) => {
 
 app.post("/api/bot/refresh-groups", async (req, res) => {
     const result = await refreshGroupsNow();
-    if (!result.ok) {
-        return res.status(400).json(result);
-    }
     res.json(result);
 });
 
@@ -1115,9 +1122,6 @@ app.post("/api/broadcast", async (req, res) => {
         message,
         groupId
     });
-    if (!result.ok) {
-        return res.status(400).json(result);
-    }
     res.json(result);
 });
 
@@ -1394,10 +1398,12 @@ async function startBot() {
 
         global.BOT_ACTIVE = true
         fs.writeFileSync("bot_status.txt", "RUNNING")
+        const userDevicesCache = createUserDevicesCache(300);
         const currentSock = makeWASocket({
             ...(version ? { version } : {}),
             logger: customLogger,
             auth: state,
+            userDevicesCache,
 
             browser: ['Windows', 'Chrome', '120.0'],
 
@@ -1416,7 +1422,14 @@ async function startBot() {
 
             cachedGroupMetadata: async (jid) => {
                 const meta = await getGroupMetadataSafe(currentSock, jid);
-                return meta || undefined;
+                if (!meta) {
+                    return { id: jid, participants: [] };
+                }
+                const safeParticipants = filterSafeGroupParticipants(meta.participants || []);
+                return {
+                    ...meta,
+                    participants: safeParticipants
+                };
             },
 
             getMessage: async (key) => {
@@ -1430,22 +1443,6 @@ async function startBot() {
                 return message;
             }
         });
-
-        // Tangkal bug Baileys di mana query USync untuk akun LID melempar Boom 400 bad-request
-        const rawUSync = currentSock.executeUSyncQuery;
-        if (typeof rawUSync === "function") {
-            currentSock.executeUSyncQuery = async (query) => {
-                try {
-                    return await rawUSync.call(currentSock, query);
-                } catch (err) {
-                    if (err?.output?.statusCode === 400 || err?.message?.includes("bad-request")) {
-                        console.warn("⚠️ USync query returned bad-request; bypassed to prevent dropped message.");
-                        return null;
-                    }
-                    throw err;
-                }
-            };
-        }
 
         // Simpan groupMetadata asli agar getGroupMetadataSafe tidak menyebabkan rekursi tak terbatas
         const rawGroupMetadata = currentSock.groupMetadata;
@@ -1549,10 +1546,14 @@ async function startBot() {
                 }, 1000);
             } else if (statusCode === DisconnectReason.connectionReplaced) {
                 console.log("⚠️ Koneksi WhatsApp digantikan sesi lain — auto-reconnect dihentikan.");
-            } else if (statusCode === DisconnectReason.loggedOut) {
-                console.log("⚠️ WhatsApp logout. Silakan scan QR kembali.");
-            } else if (statusCode === DisconnectReason.badSession) {
-                console.log("⚠️ Sesi WhatsApp tidak valid. Silakan scan QR kembali.");
+            } else if (statusCode === DisconnectReason.loggedOut || statusCode === DisconnectReason.badSession) {
+                console.log("⚠️ WhatsApp logout/sesi tidak valid. Membersihkan sesi lama & menyiapkan QR baru...");
+                groupMetadataCache.clear();
+                await clearSessionData();
+                reconnectTimer = setTimeout(() => {
+                    reconnectTimer = null;
+                    startBot().catch((e) => console.warn("⚠️ Gagal membuat QR baru:", e.message));
+                }, 2000);
             } else {
                 console.log(`❌ Koneksi terputus (${disconnectMsg})`);
                 console.log("🔄 Mencoba menghubungkan ulang dalam 5 detik...");
@@ -1637,7 +1638,10 @@ async function startBot() {
     // ======================
     // Group participant update
     // ======================
-    sock.ev.on("group-participants.update", async (update) => {
+    currentSock.ev.on("group-participants.update", async (update) => {
+        if (update?.id) {
+            groupMetadataCache.delete(update.id);
+        }
         if (!isReady || !BOT_ACTIVE) return;
 
         const { id, participants, action } = update;
@@ -1745,6 +1749,8 @@ async function startBot() {
 
             if (msgItem.key?.remoteJid === 'status@broadcast') continue;
             if (msgItem.key?.id && botSentIds.has(msgItem.key.id)) continue;
+            registerLidJid(msgItem.key?.remoteJid);
+            registerLidJid(msgItem.key?.participant);
 
             const previewText = extractMessageText(msgItem.message).trim();
             const isCmdText = previewText.length > 0 && ['!', '.', '/', '#'].includes(previewText[0]);

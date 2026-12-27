@@ -1116,15 +1116,25 @@
     }
 
     async function api(url, options = {}) {
-      const res = await fetch(url, {
-        headers: { "Content-Type": "application/json" },
-        ...options
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || data.message || `Permintaan gagal (${res.status})`);
+      try {
+        const res = await fetch(url, {
+          headers: { "Content-Type": "application/json" },
+          ...options
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return {
+            ok: false,
+            error: data.error || data.message || `Permintaan gagal (${res.status})`
+          };
+        }
+        return data;
+      } catch {
+        return {
+          ok: false,
+          error: "Tidak dapat terhubung ke server."
+        };
       }
-      return data;
     }
 
     function setView(viewName) {
@@ -1224,51 +1234,51 @@
     }
 
     async function loadOverview() {
-      try {
-        state.overview = await api("/api/overview");
+      const data = await api("/api/overview");
+      if (data && data.ok !== false && typeof data.botActive === "boolean") {
+        state.overview = data;
         renderOverview();
-      } catch (err) {
-        console.error(err);
       }
     }
 
     async function loadQr() {
-      try {
-        const data = await api("/api/qr");
-        const box = $("qrBox");
-        if (data.connected) {
-          box.innerHTML = `
-            <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-            <div class="qr-caption" style="color: #0f172a; font-weight: 600;">WhatsApp sudah terhubung</div>
-            <div class="qr-caption" style="margin-top: 4px;">Bot siap menerima pesan dan perintah di grup maupun chat pribadi.</div>
-          `;
-        } else if (data.available && data.qr) {
-          box.innerHTML = `
-            <img class="qr-img" src="${escapeHtml(data.qr)}" alt="Kode QR WhatsApp MR.A BOT" referrerpolicy="no-referrer" />
-            <div class="qr-caption">Buka WhatsApp di HP → <strong>Perangkat Tertaut</strong> → <strong>Tautkan Perangkat</strong> lalu pindai kode di atas.</div>
-          `;
-        } else {
-          box.innerHTML = `
-            <div class="qr-caption" style="font-weight: 600; color: #0f172a;">QR belum tersedia</div>
-            <div class="qr-caption" style="margin-top: 4px;">Pastikan bot dalam keadaan aktif. QR baru akan muncul otomatis setiap beberapa detik.</div>
-          `;
-        }
-      } catch {
-        $("qrBox").innerHTML = `<div class="qr-caption">Gagal memuat QR dari server.</div>`;
+      const data = await api("/api/qr");
+      const box = $("qrBox");
+      if (data.ok === false) {
+        box.innerHTML = `<div class="qr-caption">Gagal memuat QR dari server.</div>`;
+        return;
+      }
+      if (data.connected) {
+        box.innerHTML = `
+          <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          <div class="qr-caption" style="color: #0f172a; font-weight: 600;">WhatsApp sudah terhubung</div>
+          <div class="qr-caption" style="margin-top: 4px;">Bot siap menerima pesan dan perintah di grup maupun chat pribadi.</div>
+        `;
+      } else if (data.available && data.qr) {
+        box.innerHTML = `
+          <img class="qr-img" src="${escapeHtml(data.qr)}" alt="Kode QR WhatsApp MR.A BOT" referrerpolicy="no-referrer" />
+          <div class="qr-caption">Buka WhatsApp di HP → <strong>Perangkat Tertaut</strong> → <strong>Tautkan Perangkat</strong> lalu pindai kode di atas.</div>
+        `;
+      } else {
+        box.innerHTML = `
+          <div class="qr-caption" style="font-weight: 600; color: #0f172a;">QR belum tersedia</div>
+          <div class="qr-caption" style="margin-top: 4px;">Pastikan bot dalam keadaan aktif. QR baru akan muncul otomatis setiap beberapa detik.</div>
+        `;
       }
     }
 
     async function loadGroups() {
-      try {
-        state.groups = await api("/api/groups");
-        renderGroupsTable();
-        renderGroupSelect();
-        if (state.selectedGroupId) {
-          const exists = state.groups.find((g) => g.id === state.selectedGroupId);
-          if (exists) renderGroupConfig(exists);
-        }
-      } catch (err) {
+      const data = await api("/api/groups");
+      if (!Array.isArray(data)) {
         $("groupsTableBody").innerHTML = `<tr><td colspan="3" class="empty-state">Gagal memuat daftar grup.</td></tr>`;
+        return;
+      }
+      state.groups = data;
+      renderGroupsTable();
+      renderGroupSelect();
+      if (state.selectedGroupId) {
+        const exists = state.groups.find((g) => g.id === state.selectedGroupId);
+        if (exists) renderGroupConfig(exists);
       }
     }
 
@@ -1331,14 +1341,14 @@
     }
 
     async function loadLogs() {
-      try {
-        const data = await api("/api/logs?limit=150");
-        state.logs = Array.isArray(data.lines) ? data.lines : [];
-        renderLogs();
-      } catch {
+      const data = await api("/api/logs?limit=150");
+      if (data.ok === false) {
         $("overviewLogs").textContent = "Gagal memuat log.";
         $("fullLogs").textContent = "Gagal memuat log.";
+        return;
       }
+      state.logs = Array.isArray(data.lines) ? data.lines : [];
+      renderLogs();
     }
 
     function renderLogs() {
@@ -1351,13 +1361,14 @@
     }
 
     async function loadCommands() {
-      try {
-        state.commands = await api("/api/commands");
-        renderCommandCategories();
-        renderCommands();
-      } catch {
+      const data = await api("/api/commands");
+      if (!Array.isArray(data)) {
         $("commandsTableBody").innerHTML = `<tr><td colspan="4" class="empty-state">Gagal memuat daftar perintah.</td></tr>`;
+        return;
       }
+      state.commands = data;
+      renderCommandCategories();
+      renderCommands();
     }
 
     function renderCommandCategories() {
@@ -1421,16 +1432,15 @@
       const active = Boolean(state.overview?.botActive);
       btn.disabled = true;
       try {
-        if (active) {
-          await api("/api/bot/stop", { method: "POST" });
-          showToast("Bot berhasil dihentikan.");
+        const res = active
+          ? await api("/api/bot/stop", { method: "POST" })
+          : await api("/api/bot/start", { method: "POST" });
+        if (res.ok === false) {
+          showToast(res.error || "Gagal mengubah status bot.", true);
         } else {
-          await api("/api/bot/start", { method: "POST" });
-          showToast("Bot sedang dijalankan...");
+          showToast(active ? "Bot berhasil dihentikan." : "Bot sedang dijalankan...");
         }
         await Promise.all([loadOverview(), loadQr(), loadLogs()]);
-      } catch (err) {
-        showToast(err.message, true);
       } finally {
         btn.disabled = false;
       }
@@ -1458,13 +1468,15 @@
           method: "PATCH",
           body: JSON.stringify({ [flag]: value })
         });
-        const grp = state.groups.find((g) => g.id === state.selectedGroupId);
-        if (grp) grp.config = res.config;
-        renderGroupsTable();
-        showToast("Pengaturan grup disimpan.");
-      } catch (err) {
-        input.checked = !value;
-        showToast(err.message, true);
+        if (res.ok === false) {
+          input.checked = !value;
+          showToast(res.error || "Gagal menyimpan pengaturan grup.", true);
+        } else {
+          const grp = state.groups.find((g) => g.id === state.selectedGroupId);
+          if (grp) grp.config = res.config;
+          renderGroupsTable();
+          showToast("Pengaturan grup disimpan.");
+        }
       } finally {
         input.disabled = false;
       }
@@ -1474,11 +1486,13 @@
       const btn = $("refreshGroupsBtn");
       btn.disabled = true;
       try {
-        await api("/api/bot/refresh-groups", { method: "POST" });
-        await Promise.all([loadGroups(), loadOverview()]);
-        showToast("Daftar grup berhasil disinkronkan dari WhatsApp.");
-      } catch (err) {
-        showToast(err.message, true);
+        const res = await api("/api/bot/refresh-groups", { method: "POST" });
+        if (res.ok === false) {
+          showToast(res.error || "Gagal menyinkronkan grup.", true);
+        } else {
+          await Promise.all([loadGroups(), loadOverview()]);
+          showToast("Daftar grup berhasil disinkronkan dari WhatsApp.");
+        }
       } finally {
         btn.disabled = false;
       }
@@ -1509,41 +1523,41 @@
         showToast("Pilih grup tujuan terlebih dahulu.", true);
         return;
       }
-      try {
-        const res = await api("/api/broadcast", {
-          method: "POST",
-          body: JSON.stringify({ message, groupId })
-        });
-        showToast(`Broadcast dimulai ke ${res.total} grup.`);
-        $("bcMessage").value = "";
-        $("bcCharCount").textContent = "0";
-        await loadOverview();
-      } catch (err) {
-        showToast(err.message, true);
+      const res = await api("/api/broadcast", {
+        method: "POST",
+        body: JSON.stringify({ message, groupId })
+      });
+      if (res.ok === false) {
+        showToast(res.error || "Gagal memulai broadcast.", true);
+        return;
       }
+      showToast(`Broadcast dimulai ke ${res.total} grup.`);
+      $("bcMessage").value = "";
+      $("bcCharCount").textContent = "0";
+      await loadOverview();
     });
 
     $("stopBroadcastBtn").addEventListener("click", async () => {
-      try {
-        const res = await api("/api/broadcast/stop", { method: "POST" });
+      const res = await api("/api/broadcast/stop", { method: "POST" });
+      if (res.ok === false) {
+        showToast(res.error || res.message || "Gagal menghentikan broadcast.", true);
+      } else {
         showToast(res.message || "Permintaan berhenti dikirim.");
-        await loadOverview();
-      } catch (err) {
-        showToast(err.message, true);
       }
+      await loadOverview();
     });
 
     $("logSearch").addEventListener("input", renderLogs);
     $("refreshLogsBtn").addEventListener("click", loadLogs);
     $("clearLogsBtn").addEventListener("click", async () => {
-      try {
-        await api("/api/logs/clear", { method: "POST" });
-        state.logs = [];
-        renderLogs();
-        showToast("Log aktivitas dibersihkan.");
-      } catch (err) {
-        showToast(err.message, true);
+      const res = await api("/api/logs/clear", { method: "POST" });
+      if (res.ok === false) {
+        showToast(res.error || "Gagal membersihkan log.", true);
+        return;
       }
+      state.logs = [];
+      renderLogs();
+      showToast("Log aktivitas dibersihkan.");
     });
 
     $("cmdCategories").addEventListener("click", (e) => {
