@@ -25,20 +25,20 @@ import cors from "cors";
 import dotenv from "dotenv";
 import qrcode from "qrcode"; 
 import axios from "axios"; 
-import { connectMongo } from "./mongo.js"
-import { useMongoAuthState } from "./auth.js"
+import { useLocalAuthState } from "./auth.js";
+import { botSentIds, extractMessageText } from "./lib/msgUtils.js";
 
 dotenv.config();
 
 console.log = function (...args) {
-
-    const text = args.join(" ")
-
-    origLog(text)
-
-    logStream.write(text + "\n")
-
-}
+    const text = args.map(a => (typeof a === "string" ? a : String(a))).join(" ");
+    try {
+        origLog(text);
+    } catch {}
+    try {
+        logStream.write(text + "\n");
+    } catch {}
+};
 // 🔧 Logger custom (silent agar stream:error normal saat pairing 515 tidak mencemari log error)
 const customLogger = pino({ level: 'silent' });
 // ======================
@@ -63,11 +63,14 @@ const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 export const groupMetadataCache = new Map();
 export const messageStore = new Map();
 
+const rawGroupMetadataMap = new WeakMap();
+const GROUP_META_TTL_MS = 5 * 60 * 1000;
+
 function sanitizeMetadataForBaileys(meta) {
     if (!meta) return null;
     const participants = (meta.participants || []).map(p => {
         let id = p.id || "";
-        if (id.includes(':')) {
+        if (id.includes(':') && id.includes('@')) {
             id = id.split(':')[0] + '@' + id.split('@')[1];
         }
         return { ...p, id };
@@ -80,17 +83,19 @@ function sanitizeMetadataForBaileys(meta) {
 
 export const getGroupMetadataSafe = async (activeSock, jid) => {
     if (!jid || !jid.endsWith('@g.us')) return null;
-    if (groupMetadataCache.has(jid)) {
-        return sanitizeMetadataForBaileys(groupMetadataCache.get(jid));
+    const cached = groupMetadataCache.get(jid);
+    if (cached && cached.meta && (Date.now() - cached.fetchedAt) < GROUP_META_TTL_MS) {
+        return sanitizeMetadataForBaileys(cached.meta);
     }
     const currentSocket = activeSock || sock;
     if (!currentSocket) return null;
 
+    const rawGroupMetadata = rawGroupMetadataMap.get(currentSocket);
     try {
-        if (typeof currentSocket.groupMetadata === "function") {
-            const metadata = await currentSocket.groupMetadata(jid);
-            if (metadata && metadata.participants) {
-                groupMetadataCache.set(jid, metadata);
+        if (typeof rawGroupMetadata === "function") {
+            const metadata = await rawGroupMetadata(jid);
+            if (metadata && Array.isArray(metadata.participants) && metadata.participants.length > 0) {
+                groupMetadataCache.set(jid, { meta: metadata, fetchedAt: Date.now() });
                 return sanitizeMetadataForBaileys(metadata);
             }
         }
@@ -101,24 +106,20 @@ export const getGroupMetadataSafe = async (activeSock, jid) => {
     try {
         if (typeof currentSocket.groupFetchAllParticipating === "function") {
             const allGroups = await currentSocket.groupFetchAllParticipating();
+            const now = Date.now();
             for (const [gid, meta] of Object.entries(allGroups || {})) {
-                groupMetadataCache.set(gid, meta);
+                if (meta && Array.isArray(meta.participants)) {
+                    groupMetadataCache.set(gid, { meta, fetchedAt: now });
+                }
             }
-            if (groupMetadataCache.has(jid)) {
-                return sanitizeMetadataForBaileys(groupMetadataCache.get(jid));
+            const found = groupMetadataCache.get(jid);
+            if (found?.meta) {
+                return sanitizeMetadataForBaileys(found.meta);
             }
         }
     } catch {}
 
-    // Fallback aman agar relayMessage Baileys tidak melempar bad-request
-    return {
-        id: jid,
-        subject: "Group",
-        creation: 0,
-        owner: "",
-        desc: "",
-        participants: []
-    };
+    return cached?.meta ? sanitizeMetadataForBaileys(cached.meta) : null;
 };
 
 
@@ -790,12 +791,17 @@ async function safeSendMessage(sock, jid, message) {
 const STATS_FILE = "./bot_stats.json"
 const GROUP_FILE = "./group_list.json"
 process.on("uncaughtException", err => {
-    console.log("🔥 BOT CRASH:", err)
-})
+    if (err?.code === "EPIPE") return;
+    try {
+        logStream.write("🔥 BOT CRASH: " + (err?.stack || err) + "\n");
+    } catch {}
+});
 
 process.on("unhandledRejection", err => {
-    console.log("🔥 PROMISE ERROR:", err)
-})
+    try {
+        logStream.write("🔥 PROMISE ERROR: " + (err?.stack || err) + "\n");
+    } catch {}
+});
 setInterval(async () => {
 
     if (!global.BOT_ACTIVE) return;
@@ -936,10 +942,11 @@ async function refreshGroupsNow() {
         const groupList = [];
         let userCount = 0;
 
+        const now = Date.now();
         for (const gid of groupIds) {
             const meta = groupsData[gid];
             if (!meta) continue;
-            groupMetadataCache.set(gid, meta);
+            groupMetadataCache.set(gid, { meta, fetchedAt: now });
             const size = meta.participants?.length || 0;
             userCount += size;
             groupList.push({ id: gid, name: meta.subject || "(Tanpa nama)", size });
@@ -991,7 +998,6 @@ app.get("/api/overview", (req, res) => {
             openrouter: Boolean(process.env.OPENROUTER_API_KEY),
             openweather: Boolean(process.env.OPENWEATHER_API_KEY),
             serper: Boolean(process.env.SERPER_API_KEY),
-            mongodb: Boolean(process.env.MONGO_URL),
             removebg: Boolean(process.env.REMOVE_BG_API_KEY)
         }
     });
@@ -1304,21 +1310,6 @@ async function tampilkanQR(req, res) {
     }
 }
 
-// Graceful error middleware for offline MongoDB
-app.use((err, req, res, next) => {
-    if (
-        err.name === "MongooseError" ||
-        err.name === "MongoNetworkError" ||
-        err.message?.includes("buffering timed out")
-    ) {
-        console.warn("[AI Studio] Database offline — returning fallback response");
-        if (req.method === "GET") {
-            return res.json(req.path.endsWith("s") || req.path.endsWith("s/") ? [] : {});
-        }
-        return res.status(503).json({ error: "Service temporarily unavailable (database offline)" });
-    }
-    next(err);
-});
 
 // JALANKAN SERVER SATU KALI SAJA
 app.listen(PORT, "0.0.0.0", () => {
@@ -1392,9 +1383,8 @@ async function startBot() {
         }
 
         await new Promise(r => setTimeout(r, 1000))
-        await connectMongo()
 
-        const { state, saveCreds } = await useMongoAuthState()
+        const { state, saveCreds } = await useLocalAuthState()
         let version
         try {
             ({ version } = await fetchLatestBaileysVersion());
@@ -1425,7 +1415,8 @@ async function startBot() {
             generateHighQualityLinkPreview: false,
 
             cachedGroupMetadata: async (jid) => {
-                return await getGroupMetadataSafe(currentSock, jid);
+                const meta = await getGroupMetadataSafe(currentSock, jid);
+                return meta || undefined;
             },
 
             getMessage: async (key) => {
@@ -1456,9 +1447,10 @@ async function startBot() {
             };
         }
 
-        // Tangkal error groupMetadata jika WhatsApp server menolak query interactive
+        // Simpan groupMetadata asli agar getGroupMetadataSafe tidak menyebabkan rekursi tak terbatas
         const rawGroupMetadata = currentSock.groupMetadata;
         if (typeof rawGroupMetadata === "function") {
+            rawGroupMetadataMap.set(currentSock, rawGroupMetadata.bind(currentSock));
             currentSock.groupMetadata = async (jid) => {
                 return await getGroupMetadataSafe(currentSock, jid);
             };
@@ -1468,8 +1460,13 @@ async function startBot() {
         currentSock.ev.on("groups.update", async (updates) => {
             for (const update of (updates || [])) {
                 if (update?.id) {
-                    const existing = groupMetadataCache.get(update.id) || {};
-                    groupMetadataCache.set(update.id, { ...existing, ...update });
+                    const existing = groupMetadataCache.get(update.id);
+                    if (existing?.meta) {
+                        groupMetadataCache.set(update.id, {
+                            meta: { ...existing.meta, ...update },
+                            fetchedAt: Date.now()
+                        });
+                    }
                 }
             }
         });
@@ -1734,8 +1731,10 @@ async function startBot() {
     let processing = false
     const queue = []
 
-    sock.ev.on('messages.upsert', async ({ messages }) => {
+    currentSock.ev.on('messages.upsert', async ({ messages }) => {
         for (const msgItem of (messages || [])) {
+            if (!msgItem || !msgItem.message) continue;
+
             if (msgItem?.key?.id && msgItem?.message) {
                 messageStore.set(msgItem.key.id, msgItem.message);
                 if (messageStore.size > 2000) {
@@ -1743,52 +1742,48 @@ async function startBot() {
                     messageStore.delete(firstKey);
                 }
             }
+
+            if (msgItem.key?.remoteJid === 'status@broadcast') continue;
+            if (msgItem.key?.id && botSentIds.has(msgItem.key.id)) continue;
+
+            const previewText = extractMessageText(msgItem.message).trim();
+            const isCmdText = previewText.length > 0 && ['!', '.', '/', '#'].includes(previewText[0]);
+
+            // Pesan dari akun bot sendiri: abaikan balasan biasa agar tidak loop, tapi izinkan jika itu command
+            if (msgItem.key?.fromMe && !isCmdText) continue;
+
+            queue.push(msgItem);
         }
 
-        const msg = messages?.[0]
-        if (!msg) return
-        if (!msg.message) return
-
-        // ❌ jangan blok status broadcast
-        // if (msg.key?.remoteJid === 'status@broadcast') return
-
-        if (msg.key?.fromMe && !msg.message?.conversation) return
-
-        queue.push(msg)
-
-        if (processing) return
-        processing = true
+        if (processing) return;
+        processing = true;
 
         while (queue.length) {
-            const m = queue.shift()
+            const m = queue.shift();
             try {
-
-                // jalankan anti status dulu
                 await antiStatusMention({
-                    sock,
+                    sock: currentSock,
                     msg: m,
                     groupConfig: getGroupConfig()
-                })
+                });
 
-                // ❌ CEK BOT ACTIVE SEBELUM HANDLER
-                const incomingText = m.message?.conversation || m.message?.extendedTextMessage?.text || "";
-                const isCommand = ['!', '.', '/', '#'].includes(incomingText[0]);
+                const incomingText = extractMessageText(m.message).trim();
+                const isCommand = incomingText.length > 0 && ['!', '.', '/', '#'].includes(incomingText[0]);
                 if (!global.BOT_ACTIVE && isCommand) {
-                    await sock.sendMessage(m.key.remoteJid, {
+                    await currentSock.sendMessage(m.key.remoteJid, {
                         text: '⚠️ Bot sedang OFF. Tidak bisa menerima command.'
                     });
                     continue;
                 }
 
-                // baru handler utama
-                await messageHandler(m, sock)
+                await messageHandler(m, currentSock);
             } catch (e) {
-                console.log("Handler error:", e)
+                console.log("Handler error:", e?.stack || e);
             }
         }
 
-        processing = false
-    })
+        processing = false;
+    });
     } catch (err) {
         isStarting = false;
         global.BOT_ACTIVE = false;

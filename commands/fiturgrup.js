@@ -151,8 +151,8 @@ export async function handleGroupFeatures({
             antistatus: false,
             badword: false,
             introcard: '',
-            outcrad: '',
-            notif: ''
+            outcard: '',
+            notif: false
         };
         saveGroupConfig();
     }
@@ -500,11 +500,12 @@ ${text}
 
     // ╭──🔗 LINKGRUP
     if (['linkgroup', 'linkgrup'].includes(cmd)) {
+        if (!isGroup) return onlyGroup({ sock, from, msg });
         const code = await sock.groupInviteCode(from);
         const link = `https://chat.whatsapp.com/${code}`;
         return sock.sendMessage(from, {
             text: formatBox('🔗 LINK GRUP', [
-                `🏷️ Nama Grup: ${metadata.subject}`,
+                `🏷️ Nama Grup: ${metadata?.subject || 'Grup'}`,
                 `🔗 Link Grup: ${link}`
             ])
         }, { quoted: msg });
@@ -512,15 +513,18 @@ ${text}
 
     // ╭──ℹ️ INFOGRUP
     if (['infogroup', 'groupinfo', 'infogrup', 'grupinfo'].includes(cmd)) {
+        if (!isGroup) return onlyGroup({ sock, from, msg });
+        const meta = metadata || await getGroupMetadataSafe(sock, from);
+        if (!meta) return reply('❌ Gagal mengambil info grup.');
         return sock.sendMessage(from, {
             text: formatBox('ℹ️ INFO GRUP', [
-                `🏷️ Nama   : *${metadata.subject}*`,
-                `👑 Owner  : @${metadata.owner?.split('@')[0] || 'tidak diketahui'}`,
-                `👥 Anggota: *${metadata.participants.length}*`,
+                `🏷️ Nama   : *${meta.subject || 'Grup'}*`,
+                `👑 Owner  : @${meta.owner?.split('@')[0] || 'tidak diketahui'}`,
+                `👥 Anggota: *${meta.participants?.length || 0}*`,
                 `🆔 ID     : *${from}*`
 
             ]),
-            mentions: [metadata.owner]
+            mentions: meta.owner ? [meta.owner] : []
         }, { quoted: msg });
     }
 
@@ -635,7 +639,7 @@ ${text}
 
     if (cmd === 'delqc') {
         qcSchedule[from] = [];
-        fs.writeFileSync('../database/qc.json', JSON.stringify(qcSchedule, null, 2));
+        fs.writeFileSync('./database/qc.json', JSON.stringify(qcSchedule, null, 2));
         return sock.sendMessage(from, {
             text: formatBox('✅ QC DIHAPUS', ['Semua jadwal QC dihapus.'])
         }, { quoted: msg });
@@ -752,7 +756,7 @@ ${text}
     // ╭──🚫 CEK BADWORD OTOMATIS
     if (groupConfig[from]?.badword) {
 
-        const botNumber = sock.user.id;
+        const botNumber = sock.user?.id || '';
 
         const body = msg.message?.conversation || msg.message?.extendedTextMessage?.text || '';
         const lower = body.trim().toLowerCase();
@@ -1068,11 +1072,23 @@ export async function groupTagHandler({ sock, msg, from, cmd, args, groupId }) {
 
     const participants = metadata.participants || [];
     const senderName = msg.pushName || 'User';
-    const senderId = (msg.key.participant || msg.participant || msg.key.remoteJid)?.replace(/:[0-9]+/g, '');
+    const rawSender = msg.key.participant || msg.participant || msg.key.remoteJid || '';
+    const senderAlt = msg.key.participantAlt || '';
+    const cleanSender = rawSender.split('@')[0].split(':')[0];
+    const cleanSenderAlt = senderAlt ? senderAlt.split('@')[0].split(':')[0] : '';
+    const senderId = rawSender.replace(/:[0-9]+/g, '');
     const customMsg = args.join(' ');
-    const admins = participants.filter(p => p.admin).map(p => p.id);
+    const isAdmin = participants.some(p => {
+        if (!p.admin) return false;
+        return [p.id, p.jid, p.lid]
+            .filter(Boolean)
+            .some(v => {
+                const c = v.split('@')[0].split(':')[0];
+                return c === cleanSender || (cleanSenderAlt && c === cleanSenderAlt);
+            });
+    });
 
-    if (!admins.includes(senderId)) {
+    if (!isAdmin) {
         return sock.sendMessage(from, {
             text: `╭──🚫 *AKSES DITOLAK* ──⬣\n│ Perintah ini hanya untuk *Admin Grup*\n╰⬣`,
         }, { quoted: msg });
@@ -1091,7 +1107,7 @@ export async function groupTagHandler({ sock, msg, from, cmd, args, groupId }) {
 
     const mentions = participants
         .map(p => p.id)
-        .filter(id => id && id.endsWith('@s.whatsapp.net'));
+        .filter(id => id && (id.endsWith('@s.whatsapp.net') || id.endsWith('@lid')));
     const mentionList = participants
         .map((p, i) => `┃ ${i + 1}. @${(p.id || '').split('@')[0]}`)
         .join('\n');

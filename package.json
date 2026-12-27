@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "dev": "node index.js",
-    "build": "node --check index.js && node --check auth.js && node --check mongo.js && node --check session.js && node --check dashboard_bridge.js && node --check handlers/messageHandler.js",
+    "build": "node --check index.js && node --check auth.js && node --check dashboard_bridge.js && node --check handlers/messageHandler.js",
     "start": "node index.js"
   },
   "keywords": [],
@@ -31,7 +31,6 @@
     "mime-types": "^3.0.2",
     "moment": "^2.30.1",
     "moment-timezone": "^0.6.0",
-    "mongoose": "^7.0.0",
     "node-fetch": "^3.3.0",
     "node-schedule": "^2.1.1",
     "pino": "^9.11.0",

@@ -8,6 +8,7 @@ import { execFile } from "child_process";
 import util from "util";
 import { downloadMediaMessage } from "@whiskeysockets/baileys";
 import { card } from "../lib/ui.js";
+import { extractContextInfo, unwrapMessageContent } from "../lib/msgUtils.js";
 import {
     convertToOpusSound,
     convertVideoToAnimatedWebp,
@@ -247,12 +248,9 @@ async function createVoiceStickerImage(labelText, isAudioMode = false) {
 }
 
 function getQuotedInfo(msg) {
-    const m = msg?.message;
-    if (!m) return { contextInfo: null, quoted: null };
-    const outerKey = Object.keys(m)[0];
-    const contextInfo = m[outerKey]?.contextInfo || null;
-    let quoted = contextInfo?.quotedMessage || null;
-    if (quoted?.ephemeralMessage?.message) quoted = quoted.ephemeralMessage.message;
+    const contextInfo = extractContextInfo(msg?.message);
+    if (!contextInfo) return { contextInfo: null, quoted: null };
+    const quoted = unwrapMessageContent(contextInfo?.quotedMessage);
     return { contextInfo, quoted };
 }
 

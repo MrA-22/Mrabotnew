@@ -20,6 +20,7 @@ import { userCommands, claimVidCommand, tflimitCommand, addLimitCommand, setLimi
 import { bucinCommands } from "../commands/bucin.js";
 import { voiceStickerCommand, ttsCommand, toVnCommand } from "../commands/voiceSticker.js";
 import { createStyledSock } from "../lib/ui.js";
+import { botSentIds, extractMessageText, unwrapMessageContent } from "../lib/msgUtils.js";
 import {
     funCommands,
     whoamiCommand,
@@ -68,12 +69,15 @@ async function getGroupMetadataCached(jid, sock) {
 }
 
 export default async function messageHandler(m, rawSock) {
-    const msg = m;
-    if (!msg.message || (msg.key && msg.key.remoteJid === "status@broadcast")) return;
+    if (!m?.message || (m.key && m.key.remoteJid === "status@broadcast")) return;
+    if (m.key?.id && botSentIds.has(m.key.id)) return;
+
+    const unwrapped = unwrapMessageContent(m.message);
+    const msg = unwrapped && unwrapped !== m.message ? { ...m, message: unwrapped } : m;
 
     const sock = createStyledSock(rawSock);
     const from = msg.key.remoteJid;
-    const isGroup = from.endsWith("@g.us");
+    const isGroup = typeof from === "string" && from.endsWith("@g.us");
     const metadata = isGroup ? await getGroupMetadataCached(from, sock) : null;
     // ======================
     // GROUP PERMISSION
@@ -85,90 +89,139 @@ export default async function messageHandler(m, rawSock) {
         const participants = metadata.participants || [];
 
         const senderJid = msg.key.participant || msg.key.remoteJid || "";
-        const botJid = sock.user?.id ? sock.user.id.split(':')[0] + '@s.whatsapp.net' : '';
-
+        const senderAltJid = msg.key.participantAlt || "";
         const cleanSender = senderJid.split('@')[0].split(':')[0];
-        const cleanBot = botJid.split('@')[0].split(':')[0];
+        const cleanSenderAlt = senderAltJid ? senderAltJid.split('@')[0].split(':')[0] : '';
 
-        const senderData = participants.find(p => (p.id || '').split('@')[0].split(':')[0] === cleanSender);
-        const botData = cleanBot ? participants.find(p => (p.id || '').split('@')[0].split(':')[0] === cleanBot) : null;
+        const cleanBotId = sock.user?.id ? sock.user.id.split('@')[0].split(':')[0] : '';
+        const cleanBotLid = sock.user?.lid ? sock.user.lid.split('@')[0].split(':')[0] : '';
+
+        const matchParticipant = (p, targetClean) => {
+            if (!targetClean) return false;
+            return [p.id, p.jid, p.lid]
+                .filter(Boolean)
+                .some(val => val.split('@')[0].split(':')[0] === targetClean);
+        };
+
+        const senderData = participants.find(p => matchParticipant(p, cleanSender) || matchParticipant(p, cleanSenderAlt));
+        const botData = participants.find(p => matchParticipant(p, cleanBotId) || matchParticipant(p, cleanBotLid));
 
         isAdmin = Boolean(senderData?.admin);
         isBotAdmin = Boolean(botData?.admin);
     }
 
-    // Extract text from normal messages AND interactive button / list selections
-    const rawMsg = msg.message?.ephemeralMessage?.message || msg.message;
-    const type = Object.keys(rawMsg)[0];
-    let text = "";
+    // Extract text reliably (ignores senderKeyDistributionMessage / messageContextInfo wrapper keys)
+    const text = extractMessageText(m.message).trim();
 
-    if (type === "conversation") {
-        text = rawMsg.conversation || "";
-    } else if (type === "interactiveResponseMessage") {
-        try {
-            const params = JSON.parse(rawMsg.interactiveResponseMessage?.nativeFlowResponseMessage?.paramsJson || "{}");
-            text = params.id || "";
-        } catch {
-            text = rawMsg.interactiveResponseMessage?.body?.text || "";
-        }
-    } else if (type === "buttonsResponseMessage") {
-        text = rawMsg.buttonsResponseMessage?.selectedButtonId || "";
-    } else if (type === "listResponseMessage") {
-        text = rawMsg.listResponseMessage?.singleSelectReply?.selectedRowId || "";
-    } else if (type === "templateButtonReplyMessage") {
-        text = rawMsg.templateButtonReplyMessage?.selectedId || "";
-    } else {
-        text = rawMsg[type]?.text || rawMsg[type]?.caption || "";
-    }
-    // ==== AUTO REPLY: ASSALAMUALAIKUM (REACTION) ====
+    // MULTI PREFIX: ! . / #
+    const multiPrefix = ['!', '.', '/', '#'];
+    const isCommand = text.length > 0 && multiPrefix.includes(text[0]);
+    const fullArgs = isCommand ? text.slice(1).trim().split(/\s+/).filter(Boolean) : [];
+    const cmd = isCommand && fullArgs[0] ? fullArgs[0].toLowerCase() : '';
+    const args = fullArgs.slice(1);
+
+    // ANTI SPAM — Pesan non-command dari akun bot sendiri tidak perlu dibalas
+    if (msg.key.fromMe && !isCommand) return;
+
+    // ==== AUTO REPLY: ASSALAMUALAIKUM & SAPAAN (hanya jika bukan command) ====
     const pesanMasuk = text.toLowerCase();
-    if (pesanMasuk.includes("wa'alaikumussalam warahmatullahi wabarakatuh")) return;
-    if (pesanMasuk.includes("assalamualaikum") || pesanMasuk.includes("assalamu'alaikum")) {
-        try {
-            await sock.sendMessage(from, {
-                react: {
-                    text: '🕌',
-                    key: msg.key,
-                }
-            });
-        } catch {}
-
-        return sock.sendMessage(from, {
-            text: `Wa'alaikumussalam warahmatullahi wabarakatuh 🌟`,
-        }, { quoted: msg });
-    }
-    // ANTI SPAM — Jangan balas pesan bot sendiri
-    if (msg.key.fromMe) return;
-
-    const sapaan = pesanMasuk.toLowerCase().trim();
-    let balasan = '';
-    let reaction = '';
-
-    const regexSapaan = /^(p+|oi+|hai+|halo+|hallo+|hy+|uy+|hey+|hello+|permisi+|yo+|tes+|woy+|euy+)$/;
-
-    // Deteksi mabar fleksibel
-    const isMabar = sapaan.includes("mabar");
-    const isMabarFlexible = /maba+r+/i.test(sapaan);
-
-    if (regexSapaan.test(sapaan) || isMabar || isMabarFlexible) {
-
-        // ======================
-        // 🔥 Balasan khusus mabar
-        // ======================
-        if (isMabar || isMabarFlexible) {
-            balasan = 'Ayo mabar! Ini ID ML ku: 95384250 😎';
-            reaction = '🎮';
-
-            const imagePath = path.join(process.cwd(), "media", "mabar.jpg");
-
-            if (fs.existsSync(imagePath)) {
+    if (!isCommand && !msg.key.fromMe) {
+        if (pesanMasuk.includes("wa'alaikumussalam warahmatullahi wabarakatuh")) return;
+        if (pesanMasuk.includes("assalamualaikum") || pesanMasuk.includes("assalamu'alaikum")) {
+            try {
                 await sock.sendMessage(from, {
-                    image: fs.readFileSync(imagePath),
-                    caption: balasan
-                }, { quoted: msg });
-            } else {
-                await sock.sendMessage(from, { text: balasan }, { quoted: msg });
+                    react: {
+                        text: '🕌',
+                        key: msg.key,
+                    }
+                });
+            } catch {}
+
+            return sock.sendMessage(from, {
+                text: `Wa'alaikumussalam warahmatullahi wabarakatuh 🌟`,
+            }, { quoted: msg });
+        }
+
+        const sapaan = pesanMasuk.trim();
+        let balasan = '';
+        let reaction = '';
+
+        const regexSapaan = /^(p+|oi+|hai+|halo+|hallo+|hy+|uy+|hey+|hello+|permisi+|yo+|tes+|woy+|euy+)$/;
+
+        // Deteksi mabar fleksibel
+        const isMabar = sapaan.includes("mabar");
+        const isMabarFlexible = /maba+r+/i.test(sapaan);
+
+        if (regexSapaan.test(sapaan) || isMabar || isMabarFlexible) {
+            if (isMabar || isMabarFlexible) {
+                balasan = 'Ayo mabar! Ini ID ML ku: 95384250 😎';
+                reaction = '🎮';
+
+                const imagePath = path.join(process.cwd(), "media", "mabar.jpg");
+
+                if (fs.existsSync(imagePath)) {
+                    await sock.sendMessage(from, {
+                        image: fs.readFileSync(imagePath),
+                        caption: balasan
+                    }, { quoted: msg });
+                } else {
+                    await sock.sendMessage(from, { text: balasan }, { quoted: msg });
+                }
+
+                try {
+                    await sock.sendMessage(from, {
+                        react: {
+                            text: reaction,
+                            key: msg.key
+                        }
+                    });
+                } catch {}
+
+                return;
             }
+
+            if (/^p+$/.test(sapaan)) {
+                balasan = 'apa lu p p p  si paing p dah';
+                reaction = '🥰';
+            } else if (/^oi+$/.test(sapaan)) {
+                balasan = 'oi kenapa ko kah';
+                reaction = '👀';
+            } else if (/^hai+$/.test(sapaan)) {
+                balasan = 'hai juga, ada apa?';
+                reaction = '😊';
+            } else if (/^(halo+|hallo+)$/.test(sapaan)) {
+                balasan = 'halo juga kamu 😄';
+                reaction = '👋';
+            } else if (/^hy+$/.test(sapaan)) {
+                balasan = 'iya hy juga';
+                reaction = '🙃';
+            } else if (/^uy+$/.test(sapaan)) {
+                balasan = 'apa uy?';
+                reaction = '🤨';
+            } else if (/^hey+$/.test(sapaan)) {
+                balasan = 'hey hey, santai aja';
+                reaction = '😎';
+            } else if (/^hello+$/.test(sapaan)) {
+                balasan = 'hello juga 👋';
+                reaction = '👋';
+            } else if (/^permisi+$/.test(sapaan)) {
+                balasan = 'iya, silakan masuk 🙏';
+                reaction = '🙏';
+            } else if (/^yo+$/.test(sapaan)) {
+                balasan = 'yo juga, ada apa bro?';
+                reaction = '✌';
+            } else if (/^tes+$/.test(sapaan)) {
+                balasan = 'tes... 1 2 3, masuk kok 🎤';
+                reaction = '🎙';
+            } else if (/^woy+$/.test(sapaan)) {
+                balasan = 'woy apaan sih 😅';
+                reaction = '😅';
+            } else if (/^euy+$/.test(sapaan)) {
+                balasan = 'euy apaan euy 🤔';
+                reaction = '🤔';
+            }
+
+            await sock.sendMessage(from, { text: balasan }, { quoted: msg });
 
             try {
                 await sock.sendMessage(from, {
@@ -178,77 +231,13 @@ export default async function messageHandler(m, rawSock) {
                     }
                 });
             } catch {}
-
-            return;
         }
-
-        // ======================
-        // BALASAN SAPAAN LAIN
-        // ======================
-        if (/^p+$/.test(sapaan)) {
-            balasan = 'apa lu p p p  si paing p dah';
-            reaction = '🥰';
-        } else if (/^oi+$/.test(sapaan)) {
-            balasan = 'oi kenapa ko kah';
-            reaction = '👀';
-        } else if (/^hai+$/.test(sapaan)) {
-            balasan = 'hai juga, ada apa?';
-            reaction = '😊';
-        } else if (/^(halo+|hallo+)$/.test(sapaan)) {
-            balasan = 'halo juga kamu 😄';
-            reaction = '👋';
-        } else if (/^hy+$/.test(sapaan)) {
-            balasan = 'iya hy juga';
-            reaction = '🙃';
-        } else if (/^uy+$/.test(sapaan)) {
-            balasan = 'apa uy?';
-            reaction = '🤨';
-        } else if (/^hey+$/.test(sapaan)) {
-            balasan = 'hey hey, santai aja';
-            reaction = '😎';
-        } else if (/^hello+$/.test(sapaan)) {
-            balasan = 'hello juga 👋';
-            reaction = '👋';
-        } else if (/^permisi+$/.test(sapaan)) {
-            balasan = 'iya, silakan masuk 🙏';
-            reaction = '🙏';
-        } else if (/^yo+$/.test(sapaan)) {
-            balasan = 'yo juga, ada apa bro?';
-            reaction = '✌';
-        } else if (/^tes+$/.test(sapaan)) {
-            balasan = 'tes... 1 2 3, masuk kok 🎤';
-            reaction = '🎙';
-        } else if (/^woy+$/.test(sapaan)) {
-            balasan = 'woy apaan sih 😅';
-            reaction = '😅';
-        } else if (/^euy+$/.test(sapaan)) {
-            balasan = 'euy apaan euy 🤔';
-            reaction = '🤔';
-        }
-
-        await sock.sendMessage(from, { text: balasan }, { quoted: msg });
-
-        try {
-            await sock.sendMessage(from, {
-                react: {
-                    text: reaction,
-                    key: msg.key
-                }
-            });
-        } catch {}
     }
-
-    // MULTI PREFIX: ! . / #
-    const multiPrefix = ['!', '.', '/', '#'];
-    const isCommand = multiPrefix.includes(text[0]);
-    const fullArgs = isCommand ? text.slice(1).trim().split(/\s+/) : [];
-    const cmd = isCommand ? fullArgs[0].toLowerCase() : '';
-    const args = fullArgs.slice(1); // <-- args sebagai array
 
     const senderName = msg.pushName || "Pengguna";
     const senderJid = msg.key.participant || msg.key.remoteJid || "";
-    const sender = senderJid.split('@')[0];
-    const reply = (text) => sock.sendMessage(from, { text }, { quoted: msg });
+    const sender = senderJid.split('@')[0].split(':')[0];
+    const reply = (replyText) => sock.sendMessage(from, { text: replyText }, { quoted: msg });
 
     // MENU UTAMA (interaktif tombol + fallback gambar)
     if (cmd === "menu" || cmd === "listmenu") {
@@ -306,7 +295,7 @@ export default async function messageHandler(m, rawSock) {
     // MENU ADMIN
     if (cmd === "adminmenu") {
         const mentionJid = msg.key.participant || msg.key.remoteJid;
-        await adminMenuCommand({
+        return await adminMenuCommand({
             sock,
             msg,
             from,
@@ -332,20 +321,20 @@ export default async function messageHandler(m, rawSock) {
 
     // TAG SEMUA
     if (['tagall', 'hidetag'].includes(cmd)) {
-        const groupId = msg.key.remoteJid; // ← tambahkan ini sebelum dipanggil
+        const groupId = msg.key.remoteJid;
         return await groupTagHandler({ sock, msg, from, cmd, args, groupId });
     }
 
     if (cmd === "stkr") {
-        await stickerFromImage({ sock, msg, from })
+        return await stickerFromImage({ sock, msg, from })
     } else if (cmd === "strss") {
         const textSticker = args.join(" ")
-        await stickerFromText({ sock, msg, from, text: textSticker })
+        return await stickerFromText({ sock, msg, from, text: textSticker })
     } else if (cmd === "stmm") {
         const textMeme = args.join(" ")
-        await memeSticker({ sock, msg, from, text: textMeme })
+        return await memeSticker({ sock, msg, from, text: textMeme })
     } else if (cmd === "stnim") {
-        await stickerAnimasi({ sock, msg, from })
+        return await stickerAnimasi({ sock, msg, from })
     } else if (cmd === "rstkr") {
         return stickerReply({ sock, msg, from, text: args.join(" ") })
     }
@@ -364,29 +353,29 @@ export default async function messageHandler(m, rawSock) {
 
     // COMMAND AI
     if (cmd === "om") {
-        await omCommand({ sock, msg, from, text });
+        return await omCommand({ sock, msg, from, text });
     }
 
     if (cmd === "gam") {
-        await gambarCommand({ sock, msg, from, text });
+        return await gambarCommand({ sock, msg, from, text });
     }
 
     if (cmd === "cuaca") {
-        await cuacaCommand({ sock, msg, from, text });
+        return await cuacaCommand({ sock, msg, from, text });
     }
 
     if (cmd === "vid") {
-        await vidCommand({ sock, msg, from, text });
+        return await vidCommand({ sock, msg, from, text });
     }
 
     if (cmd === "vids") {
-        await vidsCommand({ sock, msg, from, text });
+        return await vidsCommand({ sock, msg, from, text });
     }
 
 
     // Q REPLY MEDIA
     if (cmd === "q") {
-        await sendMediaBack({
+        return await sendMediaBack({
             sock,
             msg,
             from
@@ -421,7 +410,7 @@ export default async function messageHandler(m, rawSock) {
 
     // PROFIL & USER
     if (['daftar', 'profil'].includes(cmd)) {
-        await userCommands(sock, msg, from, sender, cmd, args);
+        return await userCommands(sock, msg, from, sender, cmd, args);
     }
 
     if (cmd === "lmclaim") {
@@ -439,7 +428,7 @@ export default async function messageHandler(m, rawSock) {
 
     // BUCIN
     if (['pacaran', 'putus'].includes(cmd)) {
-        await bucinCommands(sock, msg, from, sender, cmd, args);
+        return await bucinCommands(sock, msg, from, sender, cmd, args);
     }
 
     const safeText = typeof text === 'string' ? text.toLowerCase().trim() : "";
