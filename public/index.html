@@ -1,0 +1,1588 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MR.A BOT — Pusat Kontrol</title>
+  <meta name="description" content="Pusat kontrol WhatsApp bot MR.A BOT untuk memantau koneksi, QR, grup, pengaturan otomatis, broadcast, log, dan daftar perintah." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-subtle: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --accent: #0f172a;
+      --accent-hover: #1e293b;
+      --green: #16a34a;
+      --green-soft: #f0fdf4;
+      --amber: #b45309;
+      --amber-soft: #fffbeb;
+      --red: #dc2626;
+      --red-hover: #b91c1c;
+      --red-soft: #fef2f2;
+      --radius: 10px;
+      --radius-sm: 8px;
+      --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --sidebar-w: 248px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; }
+    button, input, textarea, select {
+      font-family: inherit;
+      font-size: 14px;
+    }
+
+    :focus-visible {
+      outline: 2px solid #2563eb;
+      outline-offset: 2px;
+    }
+
+    .app {
+      display: flex;
+      min-height: 100vh;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      width: var(--sidebar-w);
+      flex-shrink: 0;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      z-index: 40;
+    }
+
+    .sidebar-brand {
+      height: 60px;
+      padding: 0 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+    }
+
+    .sidebar-nav {
+      padding: 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1;
+    }
+
+    .nav-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border: 0;
+      border-radius: var(--radius-sm);
+      background: transparent;
+      color: var(--text-secondary);
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 150ms ease, color 150ms ease;
+    }
+
+    .nav-btn:hover {
+      background: var(--surface-subtle);
+      color: var(--text);
+    }
+
+    .nav-btn.active {
+      background: var(--text);
+      color: #ffffff;
+    }
+
+    .nav-btn svg {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+    }
+
+    .sidebar-footer {
+      padding: 16px 20px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text-muted);
+      line-height: 1.6;
+    }
+
+    .sidebar-footer strong {
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    /* Main Layout */
+    .main {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .topbar {
+      height: 60px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .mobile-menu-btn {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      width: 40px;
+      height: 40px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      border-radius: var(--radius-sm);
+      color: var(--text);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .breadcrumb {
+      font-size: 14px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .breadcrumb strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 38px;
+      padding: 8px 16px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 500;
+      font-size: 13px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background 150ms ease, border-color 150ms ease, color 150ms ease, opacity 150ms ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--surface-subtle);
+    }
+
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .btn-danger {
+      background: var(--red);
+      border-color: var(--red);
+      color: #ffffff;
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: var(--red-hover);
+      border-color: var(--red-hover);
+    }
+
+    .btn-sm {
+      min-height: 32px;
+      padding: 5px 12px;
+      font-size: 12px;
+    }
+
+    .content {
+      padding: 28px;
+      max-width: 1280px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .view {
+      display: none;
+    }
+
+    .view.active {
+      display: block;
+    }
+
+    .page-head {
+      margin-bottom: 24px;
+    }
+
+    .page-head h1 {
+      margin: 0 0 4px 0;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.25;
+      text-wrap: balance;
+    }
+
+    .page-head p {
+      margin: 0;
+      color: var(--text-secondary);
+      font-size: 14px;
+      max-width: 68ch;
+    }
+
+    /* Flat single-elevation panels */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+    }
+
+    .kpi-label {
+      font-size: 12px;
+      color: var(--text-muted);
+      font-weight: 500;
+      margin-bottom: 8px;
+    }
+
+    .kpi-value {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+    }
+
+    .kpi-sub {
+      margin-top: 6px;
+      font-size: 12px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .text-green { color: var(--green); }
+    .text-amber { color: var(--amber); }
+    .text-red { color: var(--red); }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+      margin-bottom: 24px;
+    }
+
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+
+    .panel-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .panel-meta {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* QR Box */
+    .qr-area {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 290px;
+      padding: 20px;
+      background: var(--bg);
+      border-radius: var(--radius-sm);
+      text-align: center;
+    }
+
+    .qr-img {
+      width: 228px;
+      height: 228px;
+      background: #ffffff;
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      display: block;
+    }
+
+    .qr-caption {
+      margin-top: 14px;
+      font-size: 13px;
+      color: var(--text-secondary);
+      max-width: 340px;
+    }
+
+    /* Integration list */
+    .list-rows {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .list-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .list-row:first-child { padding-top: 0; }
+    .list-row:last-child { border-bottom: 0; padding-bottom: 0; }
+
+    .list-row-name {
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .list-row-desc {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .list-row-state {
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* Progress bar */
+    .progress-track {
+      width: 100%;
+      height: 8px;
+      background: var(--surface-subtle);
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 10px 0 8px;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 200ms ease;
+    }
+
+    .progress-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Logs */
+    .log-box {
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.65;
+      padding: 16px;
+      border-radius: var(--radius-sm);
+      overflow: auto;
+      max-height: 460px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .log-box.compact {
+      max-height: 220px;
+    }
+
+    /* Controls & Inputs */
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+
+    .input, .textarea, .select {
+      width: 100%;
+      padding: 9px 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 14px;
+      transition: border-color 150ms ease;
+    }
+
+    .input:focus, .textarea:focus, .select:focus {
+      outline: none;
+      border-color: var(--text);
+    }
+
+    .search-input {
+      max-width: 320px;
+      flex: 1 1 200px;
+    }
+
+    .textarea {
+      min-height: 132px;
+      resize: vertical;
+      line-height: 1.55;
+    }
+
+    .field {
+      margin-bottom: 16px;
+    }
+
+    .field-label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 6px;
+      color: var(--text);
+    }
+
+    .field-hint {
+      margin-top: 6px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* Segmented Tabs */
+    .segmented {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding: 4px;
+      background: var(--surface-subtle);
+      border-radius: var(--radius-sm);
+    }
+
+    .seg-btn {
+      border: 0;
+      background: transparent;
+      color: var(--text-secondary);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 150ms ease, color 150ms ease;
+    }
+
+    .seg-btn:hover {
+      color: var(--text);
+    }
+
+    .seg-btn.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+
+    /* Table */
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    th {
+      text-align: left;
+      padding: 10px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    td {
+      padding: 11px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+
+    tbody tr:hover {
+      background: var(--bg);
+    }
+
+    tbody tr.selected {
+      background: var(--surface-subtle);
+    }
+
+    tbody tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .text-right { text-align: right; }
+
+    /* Toggle Switch */
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .toggle-row:last-child {
+      border-bottom: 0;
+      padding-bottom: 0;
+    }
+
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 42px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider {
+      position: absolute;
+      inset: 0;
+      background: #cbd5e1;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 150ms ease;
+    }
+
+    .slider::before {
+      content: "";
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      left: 3px;
+      top: 3px;
+      background: #ffffff;
+      border-radius: 50%;
+      transition: transform 150ms ease;
+    }
+
+    .switch input:checked + .slider {
+      background: var(--green);
+    }
+
+    .switch input:checked + .slider::before {
+      transform: translateX(18px);
+    }
+
+    .empty-state {
+      padding: 36px 20px;
+      text-align: center;
+      color: var(--text-muted);
+    }
+
+    .empty-state strong {
+      display: block;
+      color: var(--text);
+      margin-bottom: 6px;
+      font-size: 14px;
+    }
+
+    /* Toast */
+    .toast-container {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 60;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: calc(100vw - 40px);
+    }
+
+    .toast {
+      background: var(--text);
+      color: #ffffff;
+      padding: 11px 16px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 500;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+      opacity: 1;
+      transition: opacity 200ms ease, transform 200ms ease;
+    }
+
+    .toast.error {
+      background: var(--red);
+    }
+
+    .backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.4);
+      z-index: 35;
+    }
+
+    .backdrop.open {
+      display: block;
+    }
+
+    .divider {
+      border: 0;
+      border-top: 1px solid var(--border);
+      margin: 20px 0;
+    }
+
+    @media (max-width: 1024px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 768px) {
+      .sidebar {
+        position: fixed;
+        left: 0;
+        top: 0;
+        transform: translateX(-100%);
+        transition: transform 200ms ease;
+      }
+      .sidebar.open {
+        transform: translateX(0);
+      }
+      .mobile-menu-btn {
+        display: inline-flex;
+      }
+      .topbar {
+        padding: 0 16px;
+      }
+      .content {
+        padding: 20px 16px;
+      }
+      .kpi-grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+      }
+      .btn {
+        min-height: 40px;
+        padding: 8px 12px;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .kpi-grid { grid-template-columns: 1fr; }
+      .topbar-actions .btn-text-hide { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div id="backdrop" class="backdrop"></div>
+
+    <aside id="sidebar" class="sidebar" aria-label="Navigasi utama">
+      <div class="sidebar-brand">MR.A BOT</div>
+      <nav class="sidebar-nav">
+        <button class="nav-btn active" data-view="overview">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          Ringkasan
+        </button>
+        <button class="nav-btn" data-view="groups">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          Grup &amp; Pengaturan
+        </button>
+        <button class="nav-btn" data-view="broadcast">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>
+          Broadcast
+        </button>
+        <button class="nav-btn" data-view="logs">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          Log Aktivitas
+        </button>
+        <button class="nav-btn" data-view="commands">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          Daftar Perintah
+        </button>
+      </nav>
+      <div class="sidebar-footer">
+        <div><strong>Waktu aktif:</strong> <span id="sidebarUptime" class="mono">0m</span></div>
+        <div>MR.A Dev · Multi-prefix <span class="mono">! . / #</span></div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="mobileMenuBtn" class="mobile-menu-btn" aria-label="Buka menu">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <div class="breadcrumb">MR.A BOT / <strong id="breadcrumbTitle">Ringkasan</strong></div>
+        </div>
+        <div class="topbar-actions">
+          <button id="refreshBtn" class="btn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            <span class="btn-text-hide">Muat Ulang</span>
+          </button>
+          <button id="toggleBotBtn" class="btn btn-primary">Jalankan Bot</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- VIEW: RINGKASAN -->
+        <section id="view-overview" class="view active">
+          <div class="page-head">
+            <h1>Pusat Kontrol MR.A BOT</h1>
+            <p>Pantau koneksi WhatsApp, pindai kode QR, atur perlindungan grup, kirim broadcast, dan salin perintah bot dengan cepat dari satu layar.</p>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="panel">
+              <div class="kpi-label">Status Bot</div>
+              <div id="kpiBotStatus" class="kpi-value">Memuat...</div>
+              <div id="kpiUptime" class="kpi-sub">Uptime: -</div>
+            </div>
+            <div class="panel">
+              <div class="kpi-label">Koneksi WhatsApp</div>
+              <div id="kpiWaStatus" class="kpi-value">Memuat...</div>
+              <div id="kpiWaUser" class="kpi-sub">Belum ada sesi aktif</div>
+            </div>
+            <div class="panel">
+              <div class="kpi-label">Total Grup</div>
+              <div id="kpiGroups" class="kpi-value mono">0</div>
+              <div class="kpi-sub">Tercatat di daftar grup</div>
+            </div>
+            <div class="panel">
+              <div class="kpi-label">Total Anggota</div>
+              <div id="kpiUsers" class="kpi-value mono">0</div>
+              <div id="kpiCommands" class="kpi-sub">0 perintah tersedia</div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="panel">
+              <div class="panel-head">
+                <h2 class="panel-title">Tautkan WhatsApp (QR)</h2>
+                <a class="btn btn-sm" href="/qr" target="_blank" rel="noopener">Buka Halaman QR</a>
+              </div>
+              <div id="qrBox" class="qr-area">
+                <div class="qr-caption">Memeriksa status QR WhatsApp...</div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <h2 class="panel-title">Kesiapan Layanan</h2>
+                <span class="panel-meta">Variabel lingkungan server</span>
+              </div>
+              <div id="integrationsList" class="list-rows"></div>
+              <hr class="divider" />
+              <div class="panel-head" style="margin-bottom: 6px;">
+                <h3 class="panel-title" style="font-size: 14px;">Status Broadcast Terakhir</h3>
+                <button class="btn btn-sm" data-goto="broadcast">Kelola Broadcast</button>
+              </div>
+              <div class="progress-track">
+                <div id="overviewBcBar" class="progress-fill"></div>
+              </div>
+              <div id="overviewBcMeta" class="progress-meta">
+                <span>Belum ada data</span>
+                <span>0%</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Aktivitas Terbaru</h2>
+              <button class="btn btn-sm" data-goto="logs">Lihat Semua Log</button>
+            </div>
+            <div id="overviewLogs" class="log-box compact">Memuat log...</div>
+          </div>
+        </section>
+
+        <!-- VIEW: GRUP & PENGATURAN -->
+        <section id="view-groups" class="view">
+          <div class="page-head">
+            <h1>Grup &amp; Pengaturan Otomatis</h1>
+            <p>Pilih salah satu grup untuk mengaktifkan atau menonaktifkan fitur notifikasi, anti-link, filter kata kasar, anti-status tag, dan pengiriman gambar.</p>
+          </div>
+
+          <div class="grid-2">
+            <div class="panel">
+              <div class="toolbar">
+                <input id="groupSearch" type="search" class="input search-input" placeholder="Cari nama atau ID grup..." />
+                <button id="refreshGroupsBtn" class="btn">Sinkronkan dari WA</button>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Nama Grup</th>
+                      <th class="text-right">Anggota</th>
+                      <th class="text-right">Aktif</th>
+                    </tr>
+                  </thead>
+                  <tbody id="groupsTableBody">
+                    <tr><td colspan="3" class="empty-state">Memuat daftar grup...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <h2 id="selectedGroupTitle" class="panel-title">Pengaturan Grup</h2>
+                <span id="selectedGroupId" class="panel-meta mono"></span>
+              </div>
+              <div id="groupConfigContent">
+                <div class="empty-state">
+                  <strong>Pilih grup di sebelah kiri</strong>
+                  Perubahan pengaturan langsung tersimpan ke konfigurasi bot tanpa perlu restart.
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: BROADCAST -->
+        <section id="view-broadcast" class="view">
+          <div class="page-head">
+            <h1>Kirim Broadcast</h1>
+            <p>Kirim pengumuman ke seluruh grup sekaligus dengan jeda aman 2,5 detik per grup, atau arahkan ke satu grup tertentu saja.</p>
+          </div>
+
+          <div class="grid-2">
+            <div class="panel">
+              <div class="field">
+                <span class="field-label">Tujuan Pengiriman</span>
+                <div class="segmented" role="tablist">
+                  <button class="seg-btn active" data-bctarget="all">Semua Grup</button>
+                  <button class="seg-btn" data-bctarget="single">Satu Grup</button>
+                </div>
+              </div>
+
+              <div id="singleGroupField" class="field" style="display: none;">
+                <label class="field-label" for="bcGroupSelect">Pilih Grup</label>
+                <select id="bcGroupSelect" class="select"></select>
+              </div>
+
+              <div class="field">
+                <label class="field-label" for="bcMessage">Isi Pesan Broadcast</label>
+                <textarea id="bcMessage" class="textarea" placeholder="Tulis pesan yang ingin dikirim ke grup WhatsApp..."></textarea>
+                <div class="field-hint"><span id="bcCharCount" class="mono">0</span> karakter · Mendukung format WhatsApp (*tebal*, _miring_).</div>
+              </div>
+
+              <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                <button id="sendBroadcastBtn" class="btn btn-primary">Kirim Broadcast</button>
+                <button id="stopBroadcastBtn" class="btn btn-danger">Hentikan</button>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <h2 class="panel-title">Progres Pengiriman</h2>
+                <span id="bcStatusLabel" class="panel-meta">Siap</span>
+              </div>
+              <div class="progress-track">
+                <div id="bcBar" class="progress-fill"></div>
+              </div>
+              <div id="bcMeta" class="progress-meta">
+                <span>Terkirim 0 dari 0</span>
+                <span>0%</span>
+              </div>
+              <hr class="divider" />
+              <div class="list-rows">
+                <div class="list-row">
+                  <div>
+                    <div class="list-row-name">Berhasil Terkirim</div>
+                  </div>
+                  <div id="bcSentCount" class="list-row-state mono text-green">0</div>
+                </div>
+                <div class="list-row">
+                  <div>
+                    <div class="list-row-name">Gagal Terkirim</div>
+                  </div>
+                  <div id="bcFailedCount" class="list-row-state mono text-red">0</div>
+                </div>
+                <div class="list-row">
+                  <div>
+                    <div class="list-row-name">Total Target</div>
+                  </div>
+                  <div id="bcTotalCount" class="list-row-state mono">0</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: LOG AKTIVITAS -->
+        <section id="view-logs" class="view">
+          <div class="page-head">
+            <h1>Log Aktivitas</h1>
+            <p>Pantau aktivitas bot, proses koneksi WhatsApp, hasil broadcast, dan pesan kesalahan secara langsung.</p>
+          </div>
+
+          <div class="panel">
+            <div class="toolbar">
+              <input id="logSearch" type="search" class="input search-input" placeholder="Saring isi log..." />
+              <button id="refreshLogsBtn" class="btn">Muat Ulang Log</button>
+              <button id="clearLogsBtn" class="btn">Bersihkan Log</button>
+            </div>
+            <div id="fullLogs" class="log-box">Memuat log...</div>
+          </div>
+        </section>
+
+        <!-- VIEW: DAFTAR PERINTAH -->
+        <section id="view-commands" class="view">
+          <div class="page-head">
+            <h1>Daftar Perintah Bot</h1>
+            <p>Semua perintah dapat digunakan dengan awalan <span class="mono">!</span>, <span class="mono">.</span>, <span class="mono">/</span>, atau <span class="mono">#</span>. Klik salin untuk langsung menempel di WhatsApp.</p>
+          </div>
+
+          <div class="panel">
+            <div class="toolbar" style="justify-content: space-between;">
+              <div id="cmdCategories" class="segmented"></div>
+              <input id="cmdSearch" type="search" class="input search-input" placeholder="Cari perintah atau fungsi..." />
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Perintah</th>
+                    <th>Kategori</th>
+                    <th>Fungsi</th>
+                    <th class="text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="commandsTableBody">
+                  <tr><td colspan="4" class="empty-state">Memuat daftar perintah...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script>
+    const state = {
+      view: "overview",
+      overview: null,
+      groups: [],
+      selectedGroupId: null,
+      commands: [],
+      cmdCategory: "Semua",
+      bcTarget: "all",
+      logs: []
+    };
+
+    const VIEW_TITLES = {
+      overview: "Ringkasan",
+      groups: "Grup & Pengaturan",
+      broadcast: "Broadcast",
+      logs: "Log Aktivitas",
+      commands: "Daftar Perintah"
+    };
+
+    const GROUP_FLAGS = [
+      { key: "notif", label: "Notif Masuk / Keluar", desc: "Kirim pesan sambutan dan perpisahan otomatis di grup." },
+      { key: "antilink", label: "Anti Link", desc: "Hapus dan peringatkan pesan yang mengandung tautan grup." },
+      { key: "badword", label: "Filter Kata Kasar", desc: "Saring kata-kata terlarang secara otomatis di grup." },
+      { key: "antistatus", label: "Anti Status Tag", desc: "Hapus mention grup melalui status WhatsApp (batas 5x)." },
+      { key: "allowImage", label: "Izinkan Gambar Bot", desc: "Izinkan bot mengirim gambar untuk menu dan notifikasi grup." }
+    ];
+
+    const $ = (id) => document.getElementById(id);
+
+    function escapeHtml(text) {
+      return String(text ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function formatUptime(sec = 0) {
+      const s = Math.max(0, Math.floor(sec));
+      const d = Math.floor(s / 86400);
+      const h = Math.floor((s % 86400) / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      if (d > 0) return `${d}h ${h}j ${m}m`;
+      if (h > 0) return `${h}j ${m}m`;
+      return `${m}m ${s % 60}d`;
+    }
+
+    function showToast(message, isError = false) {
+      const el = document.createElement("div");
+      el.className = "toast" + (isError ? " error" : "");
+      el.textContent = message;
+      $("toastContainer").appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = "0";
+        el.style.transform = "translateY(8px)";
+        setTimeout(() => el.remove(), 220);
+      }, 2800);
+    }
+
+    async function api(url, options = {}) {
+      const res = await fetch(url, {
+        headers: { "Content-Type": "application/json" },
+        ...options
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || data.message || `Permintaan gagal (${res.status})`);
+      }
+      return data;
+    }
+
+    function setView(viewName) {
+      if (!VIEW_TITLES[viewName]) return;
+      state.view = viewName;
+      document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+      $(`view-${viewName}`).classList.add("active");
+      document.querySelectorAll(".nav-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.view === viewName);
+      });
+      $("breadcrumbTitle").textContent = VIEW_TITLES[viewName];
+      $("sidebar").classList.remove("open");
+      $("backdrop").classList.remove("open");
+
+      if (viewName === "groups") loadGroups();
+      if (viewName === "logs") loadLogs();
+      if (viewName === "commands" && state.commands.length === 0) loadCommands();
+    }
+
+    function renderOverview() {
+      const d = state.overview;
+      if (!d) return;
+
+      const botActive = Boolean(d.botActive);
+      const waConnected = Boolean(d.whatsappConnected);
+
+      $("kpiBotStatus").textContent = botActive ? "Aktif" : "Nonaktif";
+      $("kpiBotStatus").className = "kpi-value " + (botActive ? "text-green" : "text-red");
+      $("kpiUptime").textContent = `Uptime: ${formatUptime(d.uptimeSeconds)}`;
+      $("sidebarUptime").textContent = formatUptime(d.uptimeSeconds);
+
+      $("kpiWaStatus").textContent = waConnected ? "Terhubung" : "Terputus";
+      $("kpiWaStatus").className = "kpi-value " + (waConnected ? "text-green" : "text-amber");
+      $("kpiWaUser").textContent = waConnected && d.whatsappUser ? `Akun: ${d.whatsappUser}` : "Perlu pindai kode QR";
+
+      $("kpiGroups").textContent = String(d.stats?.groups ?? 0);
+      $("kpiUsers").textContent = String(d.stats?.users ?? 0);
+      $("kpiCommands").textContent = `${d.commandCount || 0} perintah tersedia`;
+
+      const toggleBtn = $("toggleBotBtn");
+      if (botActive) {
+        toggleBtn.textContent = "Hentikan Bot";
+        toggleBtn.className = "btn btn-danger";
+      } else {
+        toggleBtn.textContent = "Jalankan Bot";
+        toggleBtn.className = "btn btn-primary";
+      }
+
+      const items = [
+        { key: "openrouter", name: "OpenRouter AI (.om)", desc: "Chat pintar berbahasa Indonesia" },
+        { key: "serper", name: "Serper Search (!gam / !vid / !lirik)", desc: "Pencarian gambar, video, dan lirik" },
+        { key: "openweather", name: "OpenWeather (!cuaca)", desc: "Informasi cuaca kota real-time" },
+        { key: "removebg", name: "Remove.bg", desc: "Hapus latar gambar otomatis" },
+        { key: "mongodb", name: "MongoDB Session", desc: "Sesi memori aktif bila belum diatur" }
+      ];
+      $("integrationsList").innerHTML = items.map((item) => {
+        const ok = Boolean(d.integrations?.[item.key]);
+        return `
+          <div class="list-row">
+            <div>
+              <div class="list-row-name">${escapeHtml(item.name)}</div>
+              <div class="list-row-desc">${escapeHtml(item.desc)}</div>
+            </div>
+            <div class="list-row-state ${ok ? "text-green" : "text-amber"}">${ok ? "Siap" : "Belum diatur"}</div>
+          </div>
+        `;
+      }).join("");
+
+      renderBroadcastState(d.broadcast);
+    }
+
+    function renderBroadcastState(bc = {}) {
+      const total = Number(bc.total) || 0;
+      const sent = Number(bc.sent) || 0;
+      const failed = Number(bc.failed) || 0;
+      const pct = total > 0 ? Math.min(100, Math.round((sent / total) * 100)) : 0;
+
+      const labelMap = {
+        idle: "Siap",
+        running: "Mengirim...",
+        completed: "Selesai",
+        stopped: "Dihentikan",
+        error: "Terhenti (Error)"
+      };
+      const label = labelMap[bc.status] || "Siap";
+
+      $("overviewBcBar").style.width = `${pct}%`;
+      $("overviewBcMeta").innerHTML = `<span>${escapeHtml(label)} · ${sent}/${total} grup</span><span>${pct}%</span>`;
+
+      $("bcBar").style.width = `${pct}%`;
+      $("bcStatusLabel").textContent = label;
+      $("bcMeta").innerHTML = `<span>Terkirim ${sent} dari ${total} grup</span><span>${pct}%</span>`;
+      $("bcSentCount").textContent = String(sent);
+      $("bcFailedCount").textContent = String(failed);
+      $("bcTotalCount").textContent = String(total);
+      $("stopBroadcastBtn").disabled = !bc.active;
+      $("sendBroadcastBtn").disabled = Boolean(bc.active);
+    }
+
+    async function loadOverview() {
+      try {
+        state.overview = await api("/api/overview");
+        renderOverview();
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    async function loadQr() {
+      try {
+        const data = await api("/api/qr");
+        const box = $("qrBox");
+        if (data.connected) {
+          box.innerHTML = `
+            <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+            <div class="qr-caption" style="color: #0f172a; font-weight: 600;">WhatsApp sudah terhubung</div>
+            <div class="qr-caption" style="margin-top: 4px;">Bot siap menerima pesan dan perintah di grup maupun chat pribadi.</div>
+          `;
+        } else if (data.available && data.qr) {
+          box.innerHTML = `
+            <img class="qr-img" src="${escapeHtml(data.qr)}" alt="Kode QR WhatsApp MR.A BOT" referrerpolicy="no-referrer" />
+            <div class="qr-caption">Buka WhatsApp di HP → <strong>Perangkat Tertaut</strong> → <strong>Tautkan Perangkat</strong> lalu pindai kode di atas.</div>
+          `;
+        } else {
+          box.innerHTML = `
+            <div class="qr-caption" style="font-weight: 600; color: #0f172a;">QR belum tersedia</div>
+            <div class="qr-caption" style="margin-top: 4px;">Pastikan bot dalam keadaan aktif. QR baru akan muncul otomatis setiap beberapa detik.</div>
+          `;
+        }
+      } catch {
+        $("qrBox").innerHTML = `<div class="qr-caption">Gagal memuat QR dari server.</div>`;
+      }
+    }
+
+    async function loadGroups() {
+      try {
+        state.groups = await api("/api/groups");
+        renderGroupsTable();
+        renderGroupSelect();
+        if (state.selectedGroupId) {
+          const exists = state.groups.find((g) => g.id === state.selectedGroupId);
+          if (exists) renderGroupConfig(exists);
+        }
+      } catch (err) {
+        $("groupsTableBody").innerHTML = `<tr><td colspan="3" class="empty-state">Gagal memuat daftar grup.</td></tr>`;
+      }
+    }
+
+    function renderGroupSelect() {
+      const sel = $("bcGroupSelect");
+      if (!state.groups.length) {
+        sel.innerHTML = `<option value="">Tidak ada grup tersedia</option>`;
+        return;
+      }
+      sel.innerHTML = state.groups.map((g) =>
+        `<option value="${escapeHtml(g.id)}">${escapeHtml(g.name || "(Tanpa nama)")} (${g.size || 0})</option>`
+      ).join("");
+    }
+
+    function renderGroupsTable() {
+      const q = $("groupSearch").value.trim().toLowerCase();
+      const filtered = state.groups.filter((g) =>
+        (g.name || "").toLowerCase().includes(q) || (g.id || "").toLowerCase().includes(q)
+      );
+
+      if (filtered.length === 0) {
+        $("groupsTableBody").innerHTML = `<tr><td colspan="3" class="empty-state"><strong>Tidak ada grup ditemukan</strong>Coba kata kunci lain atau sinkronkan ulang dari WhatsApp.</td></tr>`;
+        return;
+      }
+
+      $("groupsTableBody").innerHTML = filtered.map((g) => {
+        const activeCount = GROUP_FLAGS.filter((f) => Boolean(g.config?.[f.key])).length;
+        const selectedClass = g.id === state.selectedGroupId ? "selected" : "";
+        return `
+          <tr data-gid="${escapeHtml(g.id)}" class="${selectedClass}" style="cursor: pointer;">
+            <td>
+              <div style="font-weight: 500;">${escapeHtml(g.name || "(Tanpa nama)")}</div>
+              <div class="mono" style="font-size: 11px; color: var(--text-muted);">${escapeHtml(g.id)}</div>
+            </td>
+            <td class="text-right mono">${Number(g.size) || 0}</td>
+            <td class="text-right mono" style="color: var(--text-secondary);">${activeCount}/${GROUP_FLAGS.length}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function renderGroupConfig(group) {
+      $("selectedGroupTitle").textContent = group.name || "(Tanpa nama)";
+      $("selectedGroupId").textContent = group.id;
+      $("groupConfigContent").innerHTML = GROUP_FLAGS.map((flag) => {
+        const checked = Boolean(group.config?.[flag.key]) ? "checked" : "";
+        return `
+          <div class="toggle-row">
+            <div>
+              <div class="list-row-name">${escapeHtml(flag.label)}</div>
+              <div class="list-row-desc">${escapeHtml(flag.desc)}</div>
+            </div>
+            <label class="switch" aria-label="${escapeHtml(flag.label)}">
+              <input type="checkbox" data-flag="${flag.key}" ${checked} />
+              <span class="slider"></span>
+            </label>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function loadLogs() {
+      try {
+        const data = await api("/api/logs?limit=150");
+        state.logs = Array.isArray(data.lines) ? data.lines : [];
+        renderLogs();
+      } catch {
+        $("overviewLogs").textContent = "Gagal memuat log.";
+        $("fullLogs").textContent = "Gagal memuat log.";
+      }
+    }
+
+    function renderLogs() {
+      const overviewSlice = state.logs.slice(-14);
+      $("overviewLogs").textContent = overviewSlice.length ? overviewSlice.join("\n") : "Belum ada aktivitas tercatat.";
+
+      const q = $("logSearch").value.trim().toLowerCase();
+      const filtered = q ? state.logs.filter((l) => l.toLowerCase().includes(q)) : state.logs;
+      $("fullLogs").textContent = filtered.length ? filtered.join("\n") : (q ? "Tidak ada baris log yang cocok." : "Belum ada aktivitas tercatat.");
+    }
+
+    async function loadCommands() {
+      try {
+        state.commands = await api("/api/commands");
+        renderCommandCategories();
+        renderCommands();
+      } catch {
+        $("commandsTableBody").innerHTML = `<tr><td colspan="4" class="empty-state">Gagal memuat daftar perintah.</td></tr>`;
+      }
+    }
+
+    function renderCommandCategories() {
+      const cats = ["Semua", ...new Set(state.commands.map((c) => c.category))];
+      $("cmdCategories").innerHTML = cats.map((cat) =>
+        `<button class="seg-btn ${state.cmdCategory === cat ? "active" : ""}" data-cat="${escapeHtml(cat)}">${escapeHtml(cat)}</button>`
+      ).join("");
+    }
+
+    function renderCommands() {
+      const q = $("cmdSearch").value.trim().toLowerCase();
+      const filtered = state.commands.filter((c) => {
+        const matchCat = state.cmdCategory === "Semua" || c.category === state.cmdCategory;
+        const matchQ = !q || c.cmd.toLowerCase().includes(q) || c.desc.toLowerCase().includes(q) || c.category.toLowerCase().includes(q);
+        return matchCat && matchQ;
+      });
+
+      if (!filtered.length) {
+        $("commandsTableBody").innerHTML = `<tr><td colspan="4" class="empty-state"><strong>Tidak ada perintah ditemukan</strong>Coba ganti kategori atau kata kunci pencarian.</td></tr>`;
+        return;
+      }
+
+      $("commandsTableBody").innerHTML = filtered.map((c) => `
+        <tr>
+          <td class="mono" style="font-weight: 500; white-space: nowrap;">${escapeHtml(c.cmd)}</td>
+          <td style="color: var(--text-muted); white-space: nowrap;">${escapeHtml(c.category)}</td>
+          <td>${escapeHtml(c.desc)}</td>
+          <td class="text-right">
+            <button class="btn btn-sm" data-copy="${escapeHtml(c.cmd.split(" ")[0])}">Salin</button>
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    // Event bindings
+    document.querySelectorAll(".nav-btn").forEach((btn) => {
+      btn.addEventListener("click", () => setView(btn.dataset.view));
+    });
+
+    document.querySelectorAll("[data-goto]").forEach((btn) => {
+      btn.addEventListener("click", () => setView(btn.dataset.goto));
+    });
+
+    $("mobileMenuBtn").addEventListener("click", () => {
+      $("sidebar").classList.add("open");
+      $("backdrop").classList.add("open");
+    });
+    $("backdrop").addEventListener("click", () => {
+      $("sidebar").classList.remove("open");
+      $("backdrop").classList.remove("open");
+    });
+
+    $("refreshBtn").addEventListener("click", async () => {
+      await Promise.all([loadOverview(), loadQr(), loadLogs()]);
+      if (state.view === "groups") await loadGroups();
+      showToast("Data berhasil diperbarui.");
+    });
+
+    $("toggleBotBtn").addEventListener("click", async () => {
+      const btn = $("toggleBotBtn");
+      const active = Boolean(state.overview?.botActive);
+      btn.disabled = true;
+      try {
+        if (active) {
+          await api("/api/bot/stop", { method: "POST" });
+          showToast("Bot berhasil dihentikan.");
+        } else {
+          await api("/api/bot/start", { method: "POST" });
+          showToast("Bot sedang dijalankan...");
+        }
+        await Promise.all([loadOverview(), loadQr(), loadLogs()]);
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("groupSearch").addEventListener("input", renderGroupsTable);
+
+    $("groupsTableBody").addEventListener("click", (e) => {
+      const row = e.target.closest("tr[data-gid]");
+      if (!row) return;
+      state.selectedGroupId = row.dataset.gid;
+      const group = state.groups.find((g) => g.id === state.selectedGroupId);
+      renderGroupsTable();
+      if (group) renderGroupConfig(group);
+    });
+
+    $("groupConfigContent").addEventListener("change", async (e) => {
+      const input = e.target;
+      if (!input.matches("input[data-flag]") || !state.selectedGroupId) return;
+      const flag = input.dataset.flag;
+      const value = input.checked;
+      input.disabled = true;
+      try {
+        const res = await api(`/api/groups/${encodeURIComponent(state.selectedGroupId)}/config`, {
+          method: "PATCH",
+          body: JSON.stringify({ [flag]: value })
+        });
+        const grp = state.groups.find((g) => g.id === state.selectedGroupId);
+        if (grp) grp.config = res.config;
+        renderGroupsTable();
+        showToast("Pengaturan grup disimpan.");
+      } catch (err) {
+        input.checked = !value;
+        showToast(err.message, true);
+      } finally {
+        input.disabled = false;
+      }
+    });
+
+    $("refreshGroupsBtn").addEventListener("click", async () => {
+      const btn = $("refreshGroupsBtn");
+      btn.disabled = true;
+      try {
+        await api("/api/bot/refresh-groups", { method: "POST" });
+        await Promise.all([loadGroups(), loadOverview()]);
+        showToast("Daftar grup berhasil disinkronkan dari WhatsApp.");
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.querySelectorAll("[data-bctarget]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.bcTarget = btn.dataset.bctarget;
+        document.querySelectorAll("[data-bctarget]").forEach((b) => {
+          b.classList.toggle("active", b.dataset.bctarget === state.bcTarget);
+        });
+        $("singleGroupField").style.display = state.bcTarget === "single" ? "block" : "none";
+      });
+    });
+
+    $("bcMessage").addEventListener("input", () => {
+      $("bcCharCount").textContent = String($("bcMessage").value.length);
+    });
+
+    $("sendBroadcastBtn").addEventListener("click", async () => {
+      const message = $("bcMessage").value.trim();
+      const groupId = state.bcTarget === "single" ? $("bcGroupSelect").value : null;
+      if (!message) {
+        showToast("Tulis pesan broadcast terlebih dahulu.", true);
+        return;
+      }
+      if (state.bcTarget === "single" && !groupId) {
+        showToast("Pilih grup tujuan terlebih dahulu.", true);
+        return;
+      }
+      try {
+        const res = await api("/api/broadcast", {
+          method: "POST",
+          body: JSON.stringify({ message, groupId })
+        });
+        showToast(`Broadcast dimulai ke ${res.total} grup.`);
+        $("bcMessage").value = "";
+        $("bcCharCount").textContent = "0";
+        await loadOverview();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    $("stopBroadcastBtn").addEventListener("click", async () => {
+      try {
+        const res = await api("/api/broadcast/stop", { method: "POST" });
+        showToast(res.message || "Permintaan berhenti dikirim.");
+        await loadOverview();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    $("logSearch").addEventListener("input", renderLogs);
+    $("refreshLogsBtn").addEventListener("click", loadLogs);
+    $("clearLogsBtn").addEventListener("click", async () => {
+      try {
+        await api("/api/logs/clear", { method: "POST" });
+        state.logs = [];
+        renderLogs();
+        showToast("Log aktivitas dibersihkan.");
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    $("cmdCategories").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-cat]");
+      if (!btn) return;
+      state.cmdCategory = btn.dataset.cat;
+      renderCommandCategories();
+      renderCommands();
+    });
+
+    $("cmdSearch").addEventListener("input", renderCommands);
+
+    $("commandsTableBody").addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-copy]");
+      if (!btn) return;
+      const text = btn.dataset.copy;
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(`Disalin: ${text}`);
+      } catch {
+        showToast("Gagal menyalin perintah.", true);
+      }
+    });
+
+    // Initial load + gentle live polling
+    (async () => {
+      await Promise.all([loadOverview(), loadQr(), loadLogs(), loadGroups(), loadCommands()]);
+    })();
+
+    setInterval(() => {
+      loadOverview();
+      if (state.view === "overview") {
+        loadQr();
+        loadLogs();
+      } else if (state.view === "logs") {
+        loadLogs();
+      }
+    }, 4000);
+  </script>
+</body>
+</html>
