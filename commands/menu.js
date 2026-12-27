@@ -34,9 +34,11 @@ function getMenuImageBuffer(from) {
 /* ===================== MAIN INTERACTIVE MENU (.menu) ===================== */
 
 export async function menuCommand({ sock, msg, from, senderName, mentionJid, forceText = false }) {
-    await sock.sendMessage(from, {
-        react: { text: "📋", key: msg.key }
-    });
+    try {
+        await sock.sendMessage(from, {
+            react: { text: "📋", key: msg.key }
+        });
+    } catch {}
 
     const { tanggal, waktu } = getMenuTimestamp();
     const safeName = senderName || "Pengguna";
