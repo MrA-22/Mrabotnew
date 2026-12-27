@@ -201,7 +201,7 @@ export async function downloaderCommand({ sock, msg, from, text, forceMode = nul
         });
 
         await sock.sendMessage(from, {
-            text: `╭──❌ *GAGAL DOWNLOAD ${platformLabel(platform).toUpperCase()}* ──⬣\n│ ${err.message}\n╰⬣`
+            text: card(`❌ Gagal Download ${platformLabel(platform)}`, [err.message])
         }, { quoted: msg });
     } finally {
         for (const f of downloadedFiles) safeUnlink(f);
@@ -228,13 +228,13 @@ export async function play(sock, msg, from, sender, cmd, args) {
 
     if (!query) {
         return sock.sendMessage(from, {
-            text: `╭──🎵 *PLAY MUSIK* ──⬣
-│❗ Masukkan judul lagu atau link!
-│📌 Contoh:
-│ • *!play Komang Raim Laode*
-│ • *!play https://vt.tiktok.com/...*
-│ • *!play https://youtu.be/...*
-╰⬣`
+            text: card("🎵 Play Musik", [
+                "Masukkan judul lagu atau link.",
+                "",
+                "• *.play Komang Raim Laode*",
+                "• *.play https://vt.tiktok.com/...*",
+                "• *.play https://youtu.be/...*"
+            ])
         }, { quoted: msg });
     }
 
@@ -249,11 +249,13 @@ export async function play(sock, msg, from, sender, cmd, args) {
         audioPath = result.audioPath;
         const meta = result.meta || {};
 
-        const caption = card("🎵 PLAY MUSIC", rows([
+        const infoRows = [
             ["Judul", meta.title || query],
             ["Kreator", meta.uploader || "-"],
             ["Durasi", formatDuration(meta.duration)]
-        ]));
+        ];
+        if (meta.source) infoRows.push(["Sumber", meta.source]);
+        const caption = card("🎵 Play Musik", rows(infoRows));
 
         try {
             if (meta.thumbnail) {
@@ -289,7 +291,7 @@ export async function play(sock, msg, from, sender, cmd, args) {
         });
 
         await sock.sendMessage(from, {
-            text: `╭──❌ *GAGAL MEMUTAR LAGU* ──⬣\n│ ${err.message}\n╰⬣`
+            text: card("❌ Gagal Memutar Lagu", [err.message])
         }, { quoted: msg });
     } finally {
         safeUnlink(audioPath);
